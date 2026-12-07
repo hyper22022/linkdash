@@ -36,13 +36,21 @@ const out = path.join(cfg.dataDir, 'extension-signed');
 fs.mkdirSync(out, { recursive: true });
 
 console.log(`Signiere LinkDash-Erweiterung ${manifest.version} (${id}) – das dauert meist 1–5 Minuten …`);
-const r = spawnSync('npx', ['--yes', 'web-ext@8', 'sign', '--channel=unlisted', `--source-dir=${src}`, `--artifacts-dir=${out}`, '--no-input'], {
-  stdio: 'inherit',
-  env: {
-    ...process.env, HOME: work, npm_config_cache: path.join(work, 'npm-cache'), npm_config_update_notifier: 'false',
-    WEB_EXT_API_KEY: issuer, WEB_EXT_API_SECRET: secret,
-  },
-});
+// web-ext wird in den Arbeitsordner installiert und direkt mit Node gestartet. So funktioniert es auch,
+// wenn /tmp ohne Ausführungsrecht eingehängt ist (Docker-tmpfs ist standardmäßig „noexec“).
+const env = {
+  ...process.env, HOME: work, npm_config_cache: path.join(work, 'npm-cache'),
+  npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false',
+};
+const run = (cmd, args, extra) => spawnSync(cmd, args, { stdio: 'inherit', env: { ...env, ...extra } });
+let r = run('npm', ['install', '--prefix', work, '--no-save', '--ignore-scripts', '--loglevel=error', 'web-ext@8']);
+if (r.status === 0) {
+  const pkgDir = path.join(work, 'node_modules', 'web-ext');
+  const bin = require(path.join(pkgDir, 'package.json')).bin;
+  const entry = path.join(pkgDir, typeof bin === 'string' ? bin : bin['web-ext']);
+  r = run(process.execPath, [entry, 'sign', '--channel=unlisted', `--source-dir=${src}`, `--artifacts-dir=${out}`, '--no-input'],
+    { WEB_EXT_API_KEY: issuer, WEB_EXT_API_SECRET: secret });
+}
 fs.rmSync(work, { recursive: true, force: true });
 if (r.status !== 0) {
   console.error('Signieren fehlgeschlagen (siehe oben).');

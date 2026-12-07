@@ -2,6 +2,11 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.1.0] – 2026-12-07
+
+### Behoben
+- Firefox-Signieren im Container schlug mit „web-ext: Permission denied“ fehl, weil `/tmp` als tmpfs ohne Ausführungsrecht eingehängt ist. `tools/sign-firefox.js` startet web-ext jetzt direkt mit Node.
+
 ## [1.0.0] – 2026-12-06
 
 Erste veröffentlichte Version.
@@ -25,4 +30,5 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.1.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.0.0
