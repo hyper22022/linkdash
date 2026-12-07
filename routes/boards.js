@@ -1,0 +1,139 @@
+'use strict';
+// Seiten (Rubriken), Gruppen und Links; Export/Import.
+const fs = require('fs');
+const path = require('path');
+
+module.exports = function boardRoutes(app) {
+  const { route, db, store, model, archive, fail, cfg } = app;
+  const MB = 1024 * 1024;
+
+  function getBoard(c, id) {
+    const b = db().boards.find((x) => x.id === id);
+    if (!b || !model.canView(c.user, b)) fail(404, 'Seite nicht gefunden.');
+    return b;
+  }
+  app.getBoard = getBoard;
+  const touch = (b) => { b.version = (b.version || 1) + 1; b.updated = Date.now(); };
+
+  route('GET', '/api/bootstrap', (c) => {
+    const need2fa = db().config.enforce2fa && !c.user.totp.enabled;
+    if (!need2fa) model.ensureInbox(c.user);
+    const boards = need2fa ? [] : model.visibleBoards(c.user);
+    return {
+      user: model.selfUser(c.user),
+      config: { appTitle: db().config.appTitle, enforce2fa: db().config.enforce2fa, publicUrl: cfg.publicUrl },
+      need2fa,
+      boards,
+      archives: need2fa ? {} : archive.forBoards(boards),
+      version: cfg.version,
+    };
+  });
+
+  route('GET', '/api/boards', (c) => model.visibleBoards(c.user));
+
+  route('POST', '/api/boards', { limit: 8 * MB }, (c) => {
+    if (db().boards.filter((b) => b.ownerId === c.user.id).length >= 200) fail(400, 'Zu viele Seiten.');
+    const order = model.visibleBoards(c.user).map((x) => x.id);
+    const b = model.createBoard(c.user.id, { name: c.body.name, emoji: c.body.emoji, columns: c.body.columns, visibility: c.body.visibility, groups: c.body.groups });
+    c.user.settings = model.cleanSettings({ boardOrder: [...order, b.id] }, c.user.settings);
+    store.save();
+    return model.boardForUser(c.user, b);
+  });
+
+  route('PUT', '/api/boards/:id', { limit: 8 * MB }, (c) => {
+    const b = getBoard(c, c.params.id);
+    if (!model.canEdit(c.user, b)) fail(403, 'Keine Berechtigung zum Bearbeiten.');
+    if (c.body.version !== undefined && c.body.version !== b.version) {
+      fail(409, 'Die Seite wurde zwischenzeitlich geändert.', { board: model.boardForUser(c.user, b) });
+    }
+    const meta = {};
+    for (const k of ['name', 'emoji', 'columns']) if (k in c.body) meta[k] = c.body[k];
+    if ('visibility' in c.body && model.canManage(c.user, b)) meta.visibility = c.body.visibility;
+    model.cleanBoardMeta(meta, b);
+    if (Array.isArray(c.body.groups)) {
+      b.groups = model.cleanGroups(c.body.groups);
+      model.uniqueIds(b);
+    }
+    touch(b);
+    store.save();
+    return model.boardForUser(c.user, b);
+  });
+
+  route('DELETE', '/api/boards/:id', (c) => {
+    const b = getBoard(c, c.params.id);
+    if (!model.canManage(c.user, b)) fail(403, 'Nur Eigentümer oder Admin können die Seite löschen.');
+    if (b.kind === 'inbox') fail(400, 'Der Eingang „Unsortiert“ kann nicht gelöscht werden.');
+    db().boards = db().boards.filter((x) => x !== b);
+    store.save();
+    return { ok: true };
+  });
+
+  // Link verschieben (auch zwischen Seiten) – serverseitig in einem Schritt
+  route('POST', '/api/move-link', (c) => {
+    const from = getBoard(c, model.str(c.body.fromBoard, 40));
+    const to = getBoard(c, model.str(c.body.toBoard, 40));
+    if (!model.canEdit(c.user, from) || !model.canEdit(c.user, to)) fail(403, 'Keine Berechtigung.');
+    let link = null;
+    for (const g of from.groups) {
+      const i = g.links.findIndex((l) => l.id === c.body.linkId);
+      if (i >= 0) { [link] = g.links.splice(i, 1); break; }
+    }
+    if (!link) fail(404, 'Link nicht gefunden.');
+    let g = to.groups.find((x) => x.id === c.body.toGroup) || to.groups[0];
+    if (!g) { g = model.cleanGroup({ title: 'Verschoben' }); to.groups.push(g); }
+    const idx = Number.isInteger(c.body.toIndex) ? Math.max(0, Math.min(c.body.toIndex, g.links.length)) : g.links.length;
+    g.links.splice(idx, 0, link);
+    touch(from);
+    if (to !== from) touch(to);
+    store.save();
+    return { from: model.boardForUser(c.user, from), to: model.boardForUser(c.user, to) };
+  });
+
+  // ---------------------------------------------------------------- Export / Import
+  route('GET', '/api/export', (c) => {
+    const boards = db().boards.filter((b) => b.ownerId === c.user.id);
+    const icons = {};
+    for (const b of boards) for (const g of b.groups) for (const l of g.links) {
+      if (l.icon && !icons[l.icon]) {
+        try { icons[l.icon] = fs.readFileSync(path.join(store.iconDir, l.icon + '.png')).toString('base64'); } catch { /* fehlt */ }
+      }
+    }
+    const payload = {
+      format: 'linkdash-export', version: 1, app: cfg.version, exportedAt: new Date().toISOString(),
+      boards: boards.map(({ ownerId, version, updated, ...rest }) => rest), icons,
+    };
+    c.res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="linkdash-${c.user.username}-${new Date().toISOString().slice(0, 10)}.json"`,
+    });
+    c.res.end(JSON.stringify(payload));
+  });
+
+  route('POST', '/api/import', { limit: 40 * MB }, (c) => {
+    const d = c.body;
+    if (!d || d.format !== 'linkdash-export' || !Array.isArray(d.boards)) fail(400, 'Keine LinkDash-Exportdatei.');
+    const order = model.visibleBoards(c.user).map((x) => x.id);
+    const iconMap = {};
+    for (const [oldId, b64] of Object.entries(d.icons || {}).slice(0, 5000)) {
+      try { iconMap[oldId] = app.saveIconPng(Buffer.from(String(b64), 'base64')); } catch { /* überspringen */ }
+    }
+    const remap = (groups) => (Array.isArray(groups) ? groups : []).map((g) => ({
+      ...g, id: undefined, links: (Array.isArray(g.links) ? g.links : []).map((l) => ({ ...l, id: undefined, icon: iconMap[l.icon] || '' })),
+    }));
+    const created = [];
+    for (const raw of d.boards.slice(0, 100)) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (raw.kind === 'inbox') { // Eingang: Links in den eigenen Eingang übernehmen
+        const inbox = model.ensureInbox(c.user);
+        for (const g of model.cleanGroups(remap(raw.groups))) inbox.groups[0].links.push(...g.links);
+        model.uniqueIds(inbox);
+        touch(inbox);
+        continue;
+      }
+      created.push(model.createBoard(c.user.id, { name: raw.name || 'Import', emoji: raw.emoji, columns: raw.columns, groups: remap(raw.groups) }).id);
+    }
+    c.user.settings = model.cleanSettings({ boardOrder: [...order, ...created] }, c.user.settings);
+    store.save();
+    return { ok: true, boards: created.length };
+  });
+};

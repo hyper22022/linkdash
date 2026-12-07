@@ -1,0 +1,48 @@
+# LinkDash v1.0.0 – Start:  cp .env.example .env  →  Werte anpassen  →  docker compose up -d
+# Einrichtungscode für das erste Admin-Konto:  docker compose logs linkdash
+name: linkdash
+
+services:
+  linkdash:
+    build: .
+    image: ${LINKDASH_IMAGE:-linkdash:1.0.0}
+    container_name: linkdash
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: ${TZ:-UTC}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      SECRET_KEY: ${SECRET_KEY:-}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      OUTBOUND_PRIVATE: ${OUTBOUND_PRIVATE:-all}
+      FETCH_INSECURE_TLS: ${FETCH_INSECURE_TLS:-true}
+      ARCHIVE_MAX_MB: ${ARCHIVE_MAX_MB:-40}
+      ARCHIVE_KEEP: ${ARCHIVE_KEEP:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      EXT_GECKO_ID: ${EXT_GECKO_ID:-}
+    # Standard: nur lokal erreichbar (Reverse-Proxy auf demselben Host).
+    # Proxy auf anderem Host: LINKDASH_BIND=0.0.0.0 setzen und den Port per Firewall auf den Proxy beschränken.
+    ports:
+      - "${LINKDASH_BIND:-127.0.0.1}:${LINKDASH_PORT:-3210}:3210"
+    volumes:
+      - linkdash-data:/data
+    # Härtung: schreibgeschütztes Dateisystem (nur /data und /tmp beschreibbar), keine Zusatzrechte
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Läuft der Reverse-Proxy (z. B. Nginx Proxy Manager) in Docker auf demselben Host,
+    # beide Container in ein gemeinsames Netz hängen und im Proxy „linkdash:3210“ als Ziel eintragen:
+    # networks: [proxy]
+
+volumes:
+  linkdash-data:
+
+# networks:
+#   proxy:
+#     external: true

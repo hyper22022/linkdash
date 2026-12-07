@@ -1,0 +1,28 @@
+# Änderungsprotokoll
+
+Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
+
+## [1.0.0] – 2026-12-06
+
+Erste veröffentlichte Version.
+
+### Funktionen
+- Dashboard mit Seiten (Rubriken), Gruppen und Links; Darstellungen Kacheln, kompakte Liste, Liste mit Beschreibung, nur Icons.
+- Automatische oder gezogene Gruppenbreite, Sortierung (manuell, A–Z, Z–A, neueste zuerst), Drag & Drop zwischen Gruppen und Seiten, Löschen mit „Rückgängig“.
+- Öffnen im neuen Tab, gleichen Tab, als Popup oder Overlay – mit automatischer Erkennung von Seiten, die keine Einbettung erlauben.
+- Icons aus Dashboard Icons, selfh.st und Simple Icons, Website-Icons, Datei, URL, Buchstabe oder Emoji.
+- Erreichbarkeitsanzeige je Link.
+- Lesezeichen-Eingang „Unsortiert“, Schlagwörter, Suche.
+- Archivkopien von Webseiten (Server oder Browser-Erweiterung), optional mit Screenshot.
+- Import aus Browser-Lesezeichen (HTML), Linkwarden (JSON) und LinkDash-Export; Export als JSON.
+- Browser-Erweiterung für Firefox (Desktop + Android), Chrome und Edge mit Kopplung per Code; Signieren für Firefox im Container.
+- Mehrbenutzerbetrieb mit privaten und geteilten Seiten, Verwaltung für Administratoren.
+- TOTP-Zwei-Faktor-Anmeldung mit Wiederherstellungscodes, optional verpflichtend.
+
+### Sicherheit
+- scrypt-Passwort-Hashing, verschlüsselte 2FA-Geheimnisse, gestaffelte 2FA-Sperre, Einrichtungscode für die Erstinstallation.
+- CSRF-Schutz (Header, Origin, Fetch-Metadata), strenge CSP, HSTS hinter HTTPS, `__Host-`-Cookies.
+- SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
+- Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
+
+[1.0.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.0.0

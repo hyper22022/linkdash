@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+  <header>
+    <div class="mark"><i></i><i></i><i></i><i></i></div>
+    <b>LinkDash</b>
+    <span class="grow"></span>
+    <button id="openDash" class="ghost" title="Dashboard öffnen">Dashboard ↗</button>
+    <button id="openOpts" class="ghost" title="Einstellungen">⚙</button>
+  </header>
+
+  <section id="setup" hidden>
+    <p>Noch nicht eingerichtet. Trage die Adresse deines LinkDash-Servers und ein Zugangs-Token ein.</p>
+    <p class="hint">Token erzeugen: LinkDash → Einstellungen → Browser-Erweiterung.</p>
+    <button id="goSetup" class="primary">Einrichten</button>
+  </section>
+
+  <form id="form" hidden>
+    <div id="known" class="note" hidden></div>
+    <label>Titel<input id="title" type="text" maxlength="120" required></label>
+    <label>Adresse<input id="url" type="text" required spellcheck="false"></label>
+    <label>Beschreibung<textarea id="desc" rows="2" maxlength="300" placeholder="optional"></textarea></label>
+    <label>Schlagwörter<input id="tags" type="text" list="taglist" placeholder="durch Komma getrennt"><datalist id="taglist"></datalist></label>
+    <label>Ziel<select id="target"></select></label>
+    <label class="check"><input id="archive" type="checkbox"> Seite archivieren <span class="hint">(Kopie auf dem Server)</span></label>
+    <label class="check sub"><input id="shot" type="checkbox"> Screenshot mitspeichern</label>
+    <div id="status" class="status"></div>
+    <div class="row">
+      <span class="hint grow">Strg+Enter = Speichern</span>
+      <button id="save" class="primary" type="submit">Speichern</button>
+    </div>
+  </form>
+
+  <section id="done" hidden>
+    <div class="big">✓</div>
+    <p id="doneText"></p>
+  </section>
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

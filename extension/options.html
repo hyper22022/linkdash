@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkDash – Einstellungen</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="page">
+  <header><div class="mark"><i></i><i></i><i></i><i></i></div><b>LinkDash – Erweiterung einrichten</b></header>
+
+  <div id="connected" class="card" hidden>
+    <div class="row"><span class="grow" id="connInfo"></span><button id="disconnect" type="button">Trennen</button></div>
+  </div>
+
+  <div class="card">
+    <form id="f">
+      <label>Server-Adresse
+        <input id="server" type="text" spellcheck="false" autocapitalize="off" placeholder="http://192.168.1.20:3210 oder https://dash.example.de" required>
+      </label>
+      <div class="tabs">
+        <button type="button" id="tabCode" class="on">Kopplungscode</button>
+        <button type="button" id="tabToken">Token einfügen</button>
+      </div>
+      <div id="paneCode">
+        <label>Kopplungscode
+          <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" class="code" maxlength="7" placeholder="123 456">
+        </label>
+        <p class="hint">In LinkDash: Einstellungen → Browser-Erweiterung → „Kopplungscode erzeugen“. Der Code gilt 10 Minuten und nur einmal.</p>
+      </div>
+      <div id="paneToken" hidden>
+        <label>Zugangs-Token
+          <input id="token" type="password" placeholder="ld_…" autocomplete="off">
+        </label>
+        <p class="hint">Token erzeugen: in LinkDash → Einstellungen → Browser-Erweiterung.</p>
+      </div>
+      <label class="check"><input id="archiveDefault" type="checkbox"> „Seite archivieren“ standardmäßig ankreuzen</label>
+      <label class="check"><input id="shotDefault" type="checkbox"> Beim Archivieren einen Screenshot mitspeichern</label>
+      <div id="status" class="status"></div>
+      <div class="row"><span class="grow"></span><button type="submit" class="primary" id="submit">Verbinden</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <b>Bedienung</b>
+    <ul class="hint" style="font-size:13px;line-height:1.6;padding-left:18px">
+      <li>Desktop: Symbol in der Symbolleiste (oder <b>Alt+Shift+S</b>) – Seite mit Titel, Beschreibung, Schlagwörtern speichern.</li>
+      <li>Desktop: Rechtsklick auf Seite oder Link → „… in LinkDash speichern“.</li>
+      <li>Android: Menü (⋮) → Erweiterungen → LinkDash.</li>
+      <li>Neue Links landen im Eingang <b>Unsortiert</b>.</li>
+    </ul>
+  </div>
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
