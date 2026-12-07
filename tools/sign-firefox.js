@@ -48,13 +48,14 @@ if (r.status === 0) {
   const pkgDir = path.join(work, 'node_modules', 'web-ext');
   const bin = require(path.join(pkgDir, 'package.json')).bin;
   const entry = path.join(pkgDir, typeof bin === 'string' ? bin : bin['web-ext']);
+  // Nummer sofort festhalten: Mozilla merkt sich jede hochgeladene Version, auch wenn danach etwas schiefgeht.
+  fs.writeFileSync(counterFile, String(build));
   r = run(process.execPath, [entry, 'sign', '--channel=unlisted', `--source-dir=${src}`, `--artifacts-dir=${out}`, '--no-input'],
     { WEB_EXT_API_KEY: issuer, WEB_EXT_API_SECRET: secret });
 }
 fs.rmSync(work, { recursive: true, force: true });
 if (r.status !== 0) {
-  console.error('Signieren fehlgeschlagen (siehe oben).');
+  console.error('Signieren fehlgeschlagen (siehe oben). Beim nächsten Aufruf wird automatisch eine neue Versionsnummer verwendet.');
   process.exit(r.status || 1);
 }
-fs.writeFileSync(counterFile, String(build));
 console.log(`Fertig: signierte Datei liegt in ${out}. In LinkDash unter Einstellungen → Browser-Erweiterung installieren.`);

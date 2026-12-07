@@ -2,6 +2,15 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.2.0] – 2026-12-07
+
+### Geändert
+- Die Browser-Erweiterung trägt jetzt dieselbe Versionsnummer wie LinkDash (1.2.0). Für Firefox einmal neu signieren und über *Einstellungen → Browser-Erweiterung* installieren; Kopplung und Einstellungen bleiben erhalten.
+
+### Behoben
+- Firefox-Signieren: Schlug ein Versuch nach dem Hochladen fehl, wurde beim nächsten Mal dieselbe Versionsnummer erneut verwendet („Version … already exists“). Die Nummer wird jetzt vor dem Hochladen gespeichert.
+- Release-Workflow: Ein bereits von Hand auf GitHub angelegtes Release führt nicht mehr zu einem Fehler und bleibt unverändert.
+
 ## [1.1.0] – 2026-12-07
 
 ### Behoben
@@ -30,5 +39,6 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.2.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.2.0
 [1.1.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.0.0
