@@ -98,7 +98,7 @@ module.exports = function extRoutes(app) {
       b = app.getBoard(c, model.str(body.board, 40));
       if (!model.canEdit(c.user, b)) fail(403, 'Keine Berechtigung für diese Seite.');
       g = b.groups.find((x) => x.id === body.group) || b.groups[0];
-      if (!g) { g = model.cleanGroup({ title: 'Neu' }); b.groups.push(g); }
+      if (!g) { g = model.cleanGroup({ title: 'Links' }); b.groups.push(g); }
     } else {
       b = model.ensureInbox(c.user);
       [g] = b.groups;

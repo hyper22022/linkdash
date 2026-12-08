@@ -2,7 +2,7 @@
 # LinkDash – keine npm-Abhängigkeiten, daher ein einstufiges, schlankes Image.
 FROM node:22-alpine
 
-ARG VERSION=1.2.0
+ARG VERSION=1.3.0
 LABEL org.opencontainers.image.title="LinkDash" \
       org.opencontainers.image.description="Selbst gehostetes Link-Dashboard mit Lesezeichen, Archiv und TOTP-2FA" \
       org.opencontainers.image.version="${VERSION}" \

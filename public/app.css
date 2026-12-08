@@ -116,12 +116,33 @@ input[type=color] { width: 34px; height: 30px; border: 1px solid var(--line-2); 
 .board-item.spring { overflow: hidden; }
 .board-item.spring::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); animation: spring .65s linear forwards; }
 .board-emoji { width: 24px; height: 24px; display: grid; place-items: center; font-size: 16px; flex: none; border-radius: 6px; background: var(--panel-2); color: var(--ink-2); font-weight: 600; }
+.board-emoji.has-img { background: none; }
+.board-emoji img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; }
 .board-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-meta { font-size: 11px; color: var(--ink-3); }
 .board-key { font-size: 10px; color: var(--ink-3); font-family: var(--mono); }
 .board-count { font-size: 11px; min-width: 20px; padding: 1px 6px; border-radius: 99px; text-align: center; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-weight: 600; }
 .rail-bottom { margin-top: auto; display: flex; gap: 4px; flex-wrap: wrap; }
 .rail.collapsed .rail-bottom { flex-direction: column; align-items: center; }
+.rail.no-numbers .board-key, .rail.no-numbers .board-count { display: none; }
+/* Leiste oben (Taskleiste) */
+.shell.rail-top { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+.rail.horiz {
+  width: auto; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px clamp(12px, 2vw, 28px);
+  border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin;
+}
+.rail.horiz .brand { margin: 0 10px 0 0; flex: none; }
+.rail.horiz .brand-mark { width: 28px; height: 28px; }
+.rail.horiz .brand b { font-size: 17px; }
+.rail.horiz .rail-label { flex: none; width: 1px; height: 24px; margin: 0 8px; font-size: 0; background: var(--line); }
+.rail.horiz .board-item { flex: none; max-width: 220px; padding: 6px 10px; }
+.rail.horiz .board-item.active::before { left: 10px; right: 10px; top: auto; bottom: -9px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+.rail.horiz .board-item.drag-over-top { box-shadow: inset 2px 0 0 var(--accent); }
+.rail.horiz .board-meta, .rail.horiz .rail-collapse { display: none; }
+.rail.horiz.icons-only .board-name { display: none; }
+.rail.horiz.icons-only .board-item { gap: 6px; padding: 6px 8px; }
+.rail.horiz .rail-bottom { margin: 0 0 0 auto; padding-left: 8px; flex-wrap: nowrap; flex: none; }
+label.check.disabled { opacity: .5; }
 body.dragging-link .rail .board-item:not(.active) { outline: 1px dashed var(--line-2); outline-offset: -1px; }
 
 /* ---------- Kopfbereich, Suche */
@@ -148,6 +169,7 @@ body.dragging-link .rail .board-item:not(.active) { outline: 1px dashed var(--li
 .top-actions { display: flex; gap: 6px; align-items: center; }
 .board-head { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; min-height: 34px; }
 .board-head h2 { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.board-head h2 .gicon { vertical-align: -3px; margin-right: 8px; }
 .board-head .line { flex: 1; height: 1px; background: var(--line); }
 .editbar {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 18px;
@@ -166,6 +188,15 @@ body.dragging-link .rail .board-item:not(.active) { outline: 1px dashed var(--li
 }
 .group-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; min-height: 26px; }
 .group-head .dot { width: 8px; height: 8px; border-radius: 3px; background: var(--gc, var(--ink-3)); flex: none; }
+.gicon { width: 18px; height: 18px; object-fit: contain; border-radius: 4px; flex: none; }
+.gemoji { font-size: 16px; line-height: 1; flex: none; }
+.gicon-picker { display: grid; gap: 10px; }
+.gicon-preview { display: inline-flex; align-items: center; min-height: 26px; padding: 0 6px; }
+.gicon-preview .gicon { width: 26px; height: 26px; }
+.gicon-preview .gemoji { font-size: 22px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; max-height: 168px; overflow: auto; margin-top: 8px; }
+.emoji-grid button { font-size: 19px; height: 36px; border: 0; border-radius: var(--r-s); background: none; cursor: pointer; }
+.emoji-grid button:hover { background: var(--panel-2); }
 .group-head h3 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-head .count { font-size: 11px; color: var(--ink-3); }
 .group-head .iconbtn { width: 26px; height: 26px; }

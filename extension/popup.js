@@ -47,7 +47,9 @@ async function init() {
       const og = document.createElement('optgroup');
       og.label = `${b.emoji ? b.emoji + ' ' : ''}${b.name}`;
       b.groups.forEach((g) => og.appendChild(new Option(g.title, b.id + '|' + g.id)));
-      if (b.groups.length) sel.appendChild(og);
+      // Seiten ohne Gruppe trotzdem anbieten – der Server legt dann eine Gruppe an.
+      if (!b.groups.length) og.appendChild(new Option('➕ Neue Gruppe „Links“', b.id + '|'));
+      sel.appendChild(og);
     });
     sel.value = '';
     const dl = $('taglist');

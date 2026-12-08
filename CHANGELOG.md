@@ -2,6 +2,22 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.3.0] – 2026-12-08
+
+### Neu
+- Seitenleiste wahlweise oben wie eine Taskleiste – mit Seitennamen oder nur mit Icons (*Einstellungen → Darstellung*).
+- Zahlen in der Leiste (Tastenkürzel 1–9, Anzahl im Eingang) lassen sich ausblenden.
+- Feste Startseite: Beim Öffnen erscheint die gewählte Seite statt der zuletzt geöffneten (*Einstellungen → Verhalten*). „Zuletzt geöffnete Seite“ bleibt als Option.
+- Seiten-Symbole für die Leiste: große Emoji-Auswahl, Icons aus den Bibliotheken, eigene Datei, Bild-URL oder ein kopiertes Bild per Strg+V.
+- Gruppen können neben der Farbe ein **Icon** bekommen: Emoji, aus den Icon-Bibliotheken (Dashboard Icons, selfh.st, Simple Icons), eigene Datei oder Bild-URL. Wird beim Export/Import mitgenommen.
+- Rechtsklickmenü eines Links: **Umbenennen** und **Verschieben …** (Zielseite und -gruppe wählen; auf leeren Seiten wird die Gruppe „Links“ angelegt).
+
+### Geändert
+- Die Firefox-Erweiterung trägt beim Signieren genau die Versionsnummer von LinkDash (z. B. 1.3.0) statt einer angehängten Build-Nummer. Ist eine Version schon signiert, macht `tools/sign-firefox.js` nichts; kennt Mozilla die Version bereits, erklärt das Skript, wo die signierte Datei zu holen ist.
+
+### Behoben
+- Browser-Erweiterung: Seiten ohne Gruppe (z. B. frisch angelegte) fehlten in der Zielauswahl. Sie werden jetzt angeboten; beim Speichern legt LinkDash dort die Gruppe „Links“ an. Für Firefox neu signieren.
+
 ## [1.2.0] – 2026-12-07
 
 ### Geändert
@@ -39,6 +55,7 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.3.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.3.0
 [1.2.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.2.0
 [1.1.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.0.0

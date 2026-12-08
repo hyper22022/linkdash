@@ -32,7 +32,7 @@ docker compose logs linkdash     # zeigt den Einrichtungscode
 
 Danach die Seite über den Reverse-Proxy öffnen (lokal: <http://127.0.0.1:3210>), den **Einrichtungscode** aus dem Log eingeben und das Admin-Konto anlegen. Ohne diesen Code kann niemand die Erstinstallation übernehmen.
 
-Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.2.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
+Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.3.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
 
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 

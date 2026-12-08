@@ -82,7 +82,13 @@ module.exports = function mediaRoutes(app) {
   // Nicht mehr verwendete Icons nach 24 h löschen (frische Uploads bleiben verschont)
   function iconGc() {
     const used = new Set();
-    for (const b of app.db().boards) for (const g of b.groups) for (const l of g.links) if (l.icon) used.add(l.icon);
+    for (const b of app.db().boards) {
+      if (b.icon) used.add(b.icon);
+      for (const g of b.groups) {
+        if (g.icon) used.add(g.icon);
+        for (const l of g.links) if (l.icon) used.add(l.icon);
+      }
+    }
     for (const f of fs.readdirSync(store.iconDir)) {
       const p = path.join(store.iconDir, f);
       try { if (!used.has(f.replace(/\.png$/, '')) && Date.now() - fs.statSync(p).mtimeMs > 24 * 3600e3) fs.unlinkSync(p); } catch { /* egal */ }

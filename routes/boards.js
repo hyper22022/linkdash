@@ -34,7 +34,7 @@ module.exports = function boardRoutes(app) {
   route('POST', '/api/boards', { limit: 8 * MB }, (c) => {
     if (db().boards.filter((b) => b.ownerId === c.user.id).length >= 200) fail(400, 'Zu viele Seiten.');
     const order = model.visibleBoards(c.user).map((x) => x.id);
-    const b = model.createBoard(c.user.id, { name: c.body.name, emoji: c.body.emoji, columns: c.body.columns, visibility: c.body.visibility, groups: c.body.groups });
+    const b = model.createBoard(c.user.id, { name: c.body.name, emoji: c.body.emoji, icon: c.body.icon, columns: c.body.columns, visibility: c.body.visibility, groups: c.body.groups });
     c.user.settings = model.cleanSettings({ boardOrder: [...order, b.id] }, c.user.settings);
     store.save();
     return model.boardForUser(c.user, b);
@@ -47,7 +47,7 @@ module.exports = function boardRoutes(app) {
       fail(409, 'Die Seite wurde zwischenzeitlich geändert.', { board: model.boardForUser(c.user, b) });
     }
     const meta = {};
-    for (const k of ['name', 'emoji', 'columns']) if (k in c.body) meta[k] = c.body[k];
+    for (const k of ['name', 'emoji', 'icon', 'columns']) if (k in c.body) meta[k] = c.body[k];
     if ('visibility' in c.body && model.canManage(c.user, b)) meta.visibility = c.body.visibility;
     model.cleanBoardMeta(meta, b);
     if (Array.isArray(c.body.groups)) {
@@ -80,7 +80,7 @@ module.exports = function boardRoutes(app) {
     }
     if (!link) fail(404, 'Link nicht gefunden.');
     let g = to.groups.find((x) => x.id === c.body.toGroup) || to.groups[0];
-    if (!g) { g = model.cleanGroup({ title: 'Verschoben' }); to.groups.push(g); }
+    if (!g) { g = model.cleanGroup({ title: 'Links' }); to.groups.push(g); }
     const idx = Number.isInteger(c.body.toIndex) ? Math.max(0, Math.min(c.body.toIndex, g.links.length)) : g.links.length;
     g.links.splice(idx, 0, link);
     touch(from);
@@ -93,11 +93,12 @@ module.exports = function boardRoutes(app) {
   route('GET', '/api/export', (c) => {
     const boards = db().boards.filter((b) => b.ownerId === c.user.id);
     const icons = {};
-    for (const b of boards) for (const g of b.groups) for (const l of g.links) {
-      if (l.icon && !icons[l.icon]) {
-        try { icons[l.icon] = fs.readFileSync(path.join(store.iconDir, l.icon + '.png')).toString('base64'); } catch { /* fehlt */ }
-      }
-    }
+    const addIcon = (id) => {
+      if (!id || icons[id]) return;
+      try { icons[id] = fs.readFileSync(path.join(store.iconDir, id + '.png')).toString('base64'); } catch { /* fehlt */ }
+    };
+    for (const b of boards) addIcon(b.icon);
+    for (const b of boards) for (const g of b.groups) { addIcon(g.icon); g.links.forEach((l) => addIcon(l.icon)); }
     const payload = {
       format: 'linkdash-export', version: 1, app: cfg.version, exportedAt: new Date().toISOString(),
       boards: boards.map(({ ownerId, version, updated, ...rest }) => rest), icons,
@@ -118,7 +119,7 @@ module.exports = function boardRoutes(app) {
       try { iconMap[oldId] = app.saveIconPng(Buffer.from(String(b64), 'base64')); } catch { /* überspringen */ }
     }
     const remap = (groups) => (Array.isArray(groups) ? groups : []).map((g) => ({
-      ...g, id: undefined, links: (Array.isArray(g.links) ? g.links : []).map((l) => ({ ...l, id: undefined, icon: iconMap[l.icon] || '' })),
+      ...g, id: undefined, icon: iconMap[g.icon] || '', links: (Array.isArray(g.links) ? g.links : []).map((l) => ({ ...l, id: undefined, icon: iconMap[l.icon] || '' })),
     }));
     const created = [];
     for (const raw of d.boards.slice(0, 100)) {
@@ -130,7 +131,7 @@ module.exports = function boardRoutes(app) {
         touch(inbox);
         continue;
       }
-      created.push(model.createBoard(c.user.id, { name: raw.name || 'Import', emoji: raw.emoji, columns: raw.columns, groups: remap(raw.groups) }).id);
+      created.push(model.createBoard(c.user.id, { name: raw.name || 'Import', emoji: raw.emoji, icon: iconMap[raw.icon] || '', columns: raw.columns, groups: remap(raw.groups) }).id);
     }
     c.user.settings = model.cleanSettings({ boardOrder: [...order, ...created] }, c.user.settings);
     store.save();

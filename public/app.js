@@ -66,6 +66,8 @@
     puzzle: '<path d="M9 3h4v2a2 2 0 1 0 4 0V3h4v6h-2a2 2 0 1 0 0 4h2v8h-6v-2a2 2 0 1 0-4 0v2H3v-6h2a2 2 0 1 0 0-4H3V3z"/>',
     tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    move: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6m-2.5-2.5L15 13l-2.5 2.5"/>',
+    rename: '<path d="M4 7V5h10v2M9 5v14M7 19h4"/><path d="M18 8v10M16 8h4M16 18h4"/>',
   };
   function ic(name) {
     const span = document.createElement('span');
@@ -431,7 +433,8 @@
     if (S.need2fa) return renderForce2fa();
     settings().boardOrder = S.boards.map((b) => b.id);
     const fromHash = decodeURIComponent((location.hash.match(/^#\/([\w-]+)/) || [])[1] || '');
-    S.cur = [fromHash, settings().lastBoard].find((id) => id && S.boards.some((b) => b.id === id)) || (S.boards[0] && S.boards[0].id) || null;
+    // Reihenfolge: Adresse (#/seite, z. B. nach Neuladen) → feste Startseite → zuletzt geöffnete Seite → erste Seite
+    S.cur = [fromHash, settings().startBoard, settings().lastBoard].find((id) => id && S.boards.some((b) => b.id === id)) || (S.boards[0] && S.boards[0].id) || null;
     renderShell();
   }
 
@@ -456,9 +459,10 @@
   function renderShell() {
     const app = clear($('#app'));
     els = {};
-    els.rail = h('nav', { class: 'rail' + (settings().railCollapsed ? ' collapsed' : ''), 'aria-label': 'Seiten' });
+    els.rail = h('nav', { 'aria-label': 'Seiten' });
     els.main = h('main', { class: 'main', dataset: { tile: settings().tileSize } });
-    app.append(h('div', { class: 'shell' }, els.rail, els.main));
+    app.append(els.shell = h('div', { class: 'shell' }, els.rail, els.main));
+    applyRailLayout();
     // Kopfbereich
     els.greet = h('h1', { class: 'greet' });
     els.sub = h('div', { class: 'sub' });
@@ -500,6 +504,15 @@
   // Aufräumen, auch wenn das gezogene Element inzwischen neu gezeichnet wurde
   document.addEventListener('dragend', () => endDrag(), true);
   document.addEventListener('drop', () => setTimeout(() => { if (drag && drag.type === 'link') endDrag(); }, 0));
+  // Leiste links (ein-/ausklappbar) oder oben wie eine Taskleiste (mit oder ohne Seitennamen)
+  function applyRailLayout() {
+    if (!els.rail) return;
+    const st = settings();
+    const top = st.railPos === 'top';
+    els.rail.className = 'rail' + (top ? ' horiz' + (st.railLabels === false ? ' icons-only' : '') : (st.railCollapsed ? ' collapsed' : ''))
+      + (st.railNumbers === false ? ' no-numbers' : '');
+    els.shell.classList.toggle('rail-top', top);
+  }
   function renderRail() {
     const rail = clear(els.rail);
     const inbox = S.boards.find((b) => b.kind === 'inbox' && b.own);
@@ -511,7 +524,7 @@
         class: 'board-item' + (b.id === S.cur ? ' active' : ''), href: '#/' + b.id, title: b.name, draggable: 'true',
         onclick: (e) => { e.preventDefault(); selectBoard(b.id); },
       },
-      h('span', { class: 'board-emoji' }, b.emoji || (b.name || '?').slice(0, 1).toUpperCase()),
+      h('span', { class: 'board-emoji' + (b.icon ? ' has-img' : '') }, b.icon ? h('img', { src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji || (b.name || '?').slice(0, 1).toUpperCase()),
       h('span', { class: 'board-name' }, b.name),
       b.kind === 'inbox' ? (countLinks(b) ? h('span', { class: 'board-count' }, String(countLinks(b))) : null)
         : !b.own ? h('span', { class: 'board-meta' }, b.ownerName) : (i < 9 ? h('span', { class: 'board-key' }, String(i + 1)) : null));
@@ -564,7 +577,7 @@
     shared.forEach((b, i) => rail.append(item(b, own.length + i)));
     rail.append(h('div', { class: 'rail-bottom' },
       h('button', { class: 'iconbtn', title: 'Neue Seite', onclick: () => editBoardMeta(null) }, ic('plus')),
-      h('button', { class: 'iconbtn rail-collapse', title: 'Leiste ein-/ausklappen', onclick: () => { setSetting({ railCollapsed: !settings().railCollapsed }); els.rail.classList.toggle('collapsed', settings().railCollapsed); } }, ic('panel'))));
+      h('button', { class: 'iconbtn rail-collapse', title: 'Leiste ein-/ausklappen', onclick: () => { setSetting({ railCollapsed: !settings().railCollapsed }); applyRailLayout(); } }, ic('panel'))));
   }
 
   const countLinks = (b) => b.groups.reduce((n, g) => n + g.links.length, 0);
@@ -627,7 +640,7 @@
     if (st.p) { st.again = true; return st.p; }
     const b = S.boards.find((x) => x.id === id);
     if (!b) return;
-    const payload = { name: b.name, emoji: b.emoji, columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version };
+    const payload = { name: b.name, emoji: b.emoji, icon: b.icon || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version };
     st.p = (async () => {
       try {
         const r = await api('PUT', '/api/boards/' + id, payload);
@@ -650,7 +663,7 @@
       if (st.t) {
         clearTimeout(st.t);
         const b = S.boards.find((x) => x.id === id);
-        if (b) fetch('/api/boards/' + id, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify({ name: b.name, emoji: b.emoji, columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version }) });
+        if (b) fetch('/api/boards/' + id, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify({ name: b.name, emoji: b.emoji, icon: b.icon || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version }) });
       }
     }
   });
@@ -744,7 +757,7 @@
       return;
     }
     area.append(h('div', { class: 'board-head' },
-      h('h2', null, (b.emoji ? b.emoji + '  ' : '') + b.name),
+      h('h2', null, b.icon ? h('img', { class: 'gicon', src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji ? b.emoji + '  ' : null, b.name),
       !b.own ? h('span', { class: 'badge' }, `von ${b.ownerName}`) : null,
       b.visibility !== 'private' ? h('span', { class: 'badge acc' }, b.visibility === 'shared' ? 'geteilt · lesen' : 'geteilt · bearbeiten') : null,
       h('div', { class: 'line' }),
@@ -784,7 +797,8 @@
     const sec = h('section', { class: `group w${g.width || 1}` + (g.collapsed ? ' collapsed' : ''), dataset: { id: g.id } });
     if (g.color) sec.style.setProperty('--gc', g.color);
     const head = h('div', { class: 'group-head' },
-      h('span', { class: 'dot' }),
+      g.color || !(g.icon || g.emoji) ? h('span', { class: 'dot' }) : null,
+      g.icon ? h('img', { class: 'gicon', src: `/icons/${g.icon}.png`, alt: '' }) : g.emoji ? h('span', { class: 'gemoji' }, g.emoji) : null,
       h('h3', null, g.title || 'Ohne Titel'),
       g.sort && g.sort !== 'manual' ? h('span', { class: 'badge', title: 'Automatisch sortiert' }, ({ az: 'A–Z', za: 'Z–A', new: 'Neueste' })[g.sort]) : null,
       h('span', { class: 'count' }, g.links.length || ''),
@@ -1064,6 +1078,65 @@
     });
   }
 
+  function renameLink(b, l) {
+    const inp = h('input', { type: 'text', value: l.title, maxlength: 120 });
+    const save = () => {
+      const v = inp.value.trim();
+      m.close();
+      if (!v || v === l.title) return;
+      l.title = v;
+      saveBoard(b); renderBoard();
+    };
+    const m = openModal({
+      title: 'Umbenennen',
+      body: h('form', { onsubmit: (e) => { e.preventDefault(); save(); } }, field('Name', inp)),
+      foot: [h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'), h('button', { class: 'btn primary', onclick: save }, 'Speichern')],
+    });
+    setTimeout(() => inp.select(), 40);
+  }
+
+  function moveLinkDlg(b, g, l) {
+    const targets = S.boards.filter((x) => x.canEdit);
+    const label = (x) => `${x.emoji ? x.emoji + ' ' : ''}${x.name}${x.kind === 'inbox' ? ' (Eingang)' : ''}`;
+    const others = (x) => x.groups.filter((xg) => xg.id !== g.id);
+    const boardSel = h('select', null, targets.map((x) => h('option', { value: x.id }, label(x))));
+    const groupSel = h('select');
+    const btn = h('button', { class: 'btn primary', onclick: () => go() }, ic('move'), 'Verschieben');
+    const fillGroups = () => {
+      const x = targets.find((t) => t.id === boardSel.value);
+      clear(groupSel);
+      x.groups.forEach((xg) => groupSel.append(h('option', { value: xg.id, disabled: xg.id === g.id }, (xg.title || 'Ohne Titel') + (xg.id === g.id ? ' – aktuell' : ''))));
+      if (!x.groups.length) groupSel.append(h('option', { value: '' }, '➕ Neue Gruppe „Links“'));
+      const first = [...groupSel.options].find((o) => !o.disabled);
+      if (first) groupSel.value = first.value;
+      btn.disabled = !first;
+    };
+    // Vorauswahl: andere Gruppe auf derselben Seite, sonst die nächste Seite
+    boardSel.value = others(b).length ? b.id : ((targets.find((x) => x.id !== b.id) || b).id);
+    boardSel.addEventListener('change', fillGroups);
+    for (const el of [boardSel, groupSel]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+    fillGroups();
+    const go = async () => {
+      if (btn.disabled) return;
+      const toBoard = boardSel.value;
+      const toGroup = groupSel.value;
+      m.close();
+      await flushNow(b.id);
+      try {
+        const r = await api('POST', '/api/move-link', { fromBoard: b.id, toBoard, linkId: l.id, toGroup: toGroup || undefined });
+        replaceBoard(r.from); replaceBoard(r.to);
+        renderRail(); renderBoard();
+        const tg = r.to.groups.find((x) => x.links.some((y) => y.id === l.id));
+        toast(`Nach „${r.to.name}“${tg ? ' › ' + (tg.title || 'Ohne Titel') : ''} verschoben`);
+      } catch (err) { toast(err.message, true); }
+    };
+    const m = openModal({
+      title: `„${l.title}“ verschieben`,
+      body: h('form', { onsubmit: (ev) => { ev.preventDefault(); go(); } }, field('Seite', boardSel), field('Gruppe', groupSel)),
+      foot: [h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'), btn],
+    });
+  }
+
   function renderTile(b, g, l, pos = 0, total = 1) {
     const mode = effMode(l);
     const a = h('a', {
@@ -1120,8 +1193,13 @@
       ];
       if (arch) items.push({ icon: 'archive', label: `Archivkopie ansehen (${fmtDate(arch.at)})`, run: () => showArchive(l) });
       if (/^https?:/i.test(l.url)) items.push({ icon: 'archive', label: arch ? 'Erneut archivieren' : 'Jetzt archivieren', run: () => archiveNow(b, l) });
-      if (b.canEdit) items.push({ icon: 'edit', label: 'Bearbeiten', run: () => editLink(b, g, l) });
-      if (b.canEdit) items.push({ icon: 'trash', label: 'Löschen', danger: true, run: () => deleteLink(b, g, l) });
+      if (b.canEdit) {
+        items.push('-',
+          { icon: 'edit', label: 'Bearbeiten', run: () => editLink(b, g, l) },
+          { icon: 'rename', label: 'Umbenennen', run: () => renameLink(b, l) },
+          { icon: 'move', label: 'Verschieben …', run: () => moveLinkDlg(b, g, l) },
+          { icon: 'trash', label: 'Löschen', danger: true, run: () => deleteLink(b, g, l) });
+      }
       items.push('-', { note: 'Hintergrund-Tab: Strg+Klick oder Mittelklick · Browser-Menü: Shift+Rechtsklick' });
       showCtx(e.clientX, e.clientY, items);
     });
@@ -1259,20 +1337,25 @@
 
   // ================================================================ Editoren
   const GROUP_COLORS = ['', '#e0a43a', '#e86a5a', '#d667a5', '#9a7cf0', '#5b8def', '#3db5c9', '#4cbf86', '#9bbf45', '#8a8f98'];
-  const EMOJIS = ['🏠', '🧰', '🖥️', '🌐', '📊', '🎬', '🎵', '📚', '🛒', '💼', '🔧', '🛡️', '☁️', '🧪', '🎮', '📷', '🗂️', '⭐'];
+  const EMOJIS = [
+    '🏠', '⭐', '📌', '📥', '🗂️', '📁', '📚', '📝', '📅', '📊', '📈', '💼', '🏢', '🧾', '💶', '🛒', '🛍️', '📦',
+    '🖥️', '💻', '⌨️', '🖱️', '🖨️', '📱', '📡', '🛰️', '🌐', '🔗', '☁️', '🗄️', '💾', '🧮', '🔌', '🔋', '⚙️', '🔧',
+    '🛠️', '🧰', '🔩', '🛡️', '🔒', '🔑', '🚨', '🧪', '🔬', '🤖', '🧠', '💡', '🎮', '🕹️', '👾', '🎲', '♟️', '🏆',
+    '🎬', '📺', '🎥', '📷', '🎵', '🎧', '🎙️', '📻', '📰', '📖', '✈️', '🚗', '🚲', '🗺️', '🏖️', '⛰️', '🍳', '☕',
+    '🍕', '🏋️', '⚽', '❤️', '👪', '🐶', '🌱', '🌙', '☀️', '🔥', '💬', '✉️', '📞', '🎓', '🏥', '🏦',
+  ];
 
   function editBoardMeta(b) {
     const isNew = !b;
-    const data = isNew ? { name: '', emoji: '', visibility: 'private', columns: 0 } : { name: b.name, emoji: b.emoji, visibility: b.visibility, columns: b.columns || 0 };
+    const data = isNew ? { name: '', emoji: '', icon: '', visibility: 'private', columns: 0 } : { name: b.name, emoji: b.emoji, icon: b.icon || '', visibility: b.visibility, columns: b.columns || 0 };
     const name = h('input', { type: 'text', value: data.name, placeholder: 'z. B. Server, Medien, Arbeit', maxlength: 60, autofocus: true });
-    const emoji = h('input', { type: 'text', value: data.emoji, maxlength: 16, style: { width: '80px', textAlign: 'center', fontSize: '18px' } });
-    const picks = h('div', { class: 'row', style: { gap: '2px' } }, EMOJIS.map((em) => h('button', { type: 'button', class: 'iconbtn', style: { fontSize: '17px' }, onclick: () => { emoji.value = em; } }, em)));
+    const iconPick = iconPicker(data);
     const cols = h('select', null, [['0', 'Automatisch'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']].map(([v, t]) => h('option', { value: v, selected: String(data.columns) === v }, t)));
     let vis = data.visibility;
     const canManage = isNew || b.canManage;
     const body = h('div', null,
       field('Name', name),
-      field('Symbol (Emoji)', h('div', { class: 'row' }, emoji, picks)),
+      field('Symbol', iconPick.el, 'Erscheint in der Seitenleiste und über der Seite. Ohne Symbol wird der Anfangsbuchstabe gezeigt.'),
       field('Spalten', cols, 'Automatisch passt sich der Fensterbreite an.'),
       canManage ? field('Sichtbarkeit', seg([['private', 'Privat'], ['shared', 'Geteilt · lesen'], ['shared-edit', 'Geteilt · bearbeiten']], vis, (v) => { vis = v; }),
         'Geteilte Seiten sehen alle Benutzer. „bearbeiten“ erlaubt allen, Links zu ändern.') : null);
@@ -1295,7 +1378,8 @@
         h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'),
         h('button', {
           class: 'btn primary', onclick: async () => {
-            const patch = { name: name.value.trim() || 'Neue Seite', emoji: emoji.value.trim(), columns: parseInt(cols.value, 10) };
+            try { await iconPick.commit(); } catch (e) { toast('Symbol konnte nicht gespeichert werden: ' + e.message, true); }
+            const patch = { name: name.value.trim() || 'Neue Seite', emoji: data.emoji || '', icon: data.icon || '', columns: parseInt(cols.value, 10) };
             if (canManage) patch.visibility = vis;
             try {
               if (isNew) {
@@ -1330,9 +1414,11 @@
       sw.append(custom);
     };
     drawSw();
+    const iconPick = iconPicker(d);
     const body = h('div', null,
       field('Titel', title),
       field('Farbe', sw),
+      field('Icon', iconPick.el, 'Erscheint vor dem Gruppentitel. Mit gewählter Farbe bleibt zusätzlich der Farbpunkt sichtbar.'),
       field('Breite (Spalten)', seg([[0, 'Automatisch'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], d.width || 0, (v) => { d.width = v; }),
         '„Automatisch“ passt die Breite an den längsten Linknamen bzw. die Anzahl Kacheln an. Feste Breite auch direkt im Bearbeiten-Modus: rechten Rand ziehen (Doppelklick = automatisch).'),
       field('Links pro Zeile', seg([[0, 'Automatisch'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], d.perRow || 0, (v) => { d.perRow = v; }),
@@ -1359,8 +1445,10 @@
         }, ic('trash'), 'Löschen') : null,
         h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'),
         h('button', {
-          class: 'btn primary', onclick: () => {
-            const vals = { title: title.value.trim(), color: d.color, width: d.width, layout: d.layout, sort: d.sort, perRow: d.perRow || 0 };
+          class: 'btn primary', onclick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            try { await iconPick.commit(); } catch (e) { toast('Icon konnte nicht gespeichert werden: ' + e.message, true); }
+            const vals = { title: title.value.trim(), color: d.color, icon: d.icon || '', emoji: d.emoji || '', width: d.width, layout: d.layout, sort: d.sort, perRow: d.perRow || 0 };
             if (isNew) b.groups.push({ id: uid(), collapsed: false, links: [], ...vals });
             else Object.assign(g, vals);
             saveBoard(b); m.close(); renderBoard();
@@ -1369,6 +1457,99 @@
       ],
     });
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') m.el.querySelector('.btn.primary').click(); });
+  }
+
+  /** Icon-Auswahl für Seiten und Gruppen: Emoji, Icon-Bibliothek, Datei/Bild-URL oder Einfügen (Strg+V). Schreibt d.icon / d.emoji. */
+  function iconPicker(d) {
+    let pending = null; // data-URL eines neu gewählten Bildes
+    let mode = d.icon ? 'lib' : d.emoji ? 'emoji' : 'none';
+    const preview = h('span', { class: 'gicon-preview' });
+    const drawPreview = () => {
+      clear(preview);
+      if (mode === 'none') preview.append(h('span', { class: 'hint' }, 'kein Icon'));
+      else if (mode === 'emoji') preview.append(d.emoji ? h('span', { class: 'gemoji' }, d.emoji) : h('span', { class: 'hint' }, '–'));
+      else if (pending || d.icon) preview.append(h('img', { class: 'gicon', src: pending || `/icons/${d.icon}.png`, alt: '' }));
+      else preview.append(h('span', { class: 'hint' }, 'noch nichts gewählt'));
+    };
+    const choose = async (src) => {
+      try { pending = (await processImage(src, 64)).dataUrl; drawPreview(); } catch (e) { toast(e.message, true); }
+    };
+    const body = h('div', { class: 'gicon-body' });
+    const draw = () => {
+      clear(body);
+      if (mode === 'emoji') {
+        const inp = h('input', { type: 'text', maxlength: 8, value: d.emoji || '', placeholder: 'z. B. 🎮', style: { width: '110px', textAlign: 'center', fontSize: '18px' } });
+        inp.addEventListener('input', () => { d.emoji = inp.value.trim(); drawPreview(); });
+        const grid = h('div', { class: 'emoji-grid' }, EMOJIS.map((em) => h('button', { type: 'button', onclick: () => { d.emoji = em; inp.value = em; drawPreview(); } }, em)));
+        body.append(h('div', { class: 'row' }, inp, h('span', { class: 'hint' }, 'Auswählen oder eigenes Emoji eintippen (Windows: Win + .)')), grid);
+      } else if (mode === 'lib') {
+        let source = 'dashboard';
+        const q = h('input', { type: 'search', placeholder: 'Suchen, z. B. diablo, steam, proxmox …' });
+        const out = h('div');
+        const run = debounce(async () => {
+          const term = q.value.trim();
+          clear(out);
+          if (!term) return;
+          try {
+            const r = await api('GET', `/api/iconlib?source=${source}&q=${encodeURIComponent(term)}`);
+            if (!r.available) { out.append(h('p', { class: 'err' }, 'Icon-Liste nicht erreichbar.')); return; }
+            if (!r.results.length) { out.append(h('p', { class: 'hint' }, 'Nichts gefunden.')); return; }
+            const grid = h('div', { class: 'icon-grid' });
+            r.results.forEach((c) => {
+              const img = h('img', { src: proxied(c.url), alt: '', loading: 'lazy' });
+              const b = h('button', { type: 'button', class: 'icon-cand', title: c.name, onclick: () => { $$('.icon-cand', grid).forEach((x) => x.classList.remove('on')); b.classList.add('on'); choose(proxied(c.url)); } }, img, h('small', null, c.name));
+              img.addEventListener('error', () => b.classList.add('broken'));
+              grid.append(b);
+            });
+            out.append(grid);
+          } catch (e) { out.append(h('p', { class: 'err' }, e.message)); }
+        }, 250);
+        q.addEventListener('input', run);
+        body.append(h('div', { class: 'row', style: { marginBottom: '8px' } },
+          seg([['dashboard', 'Dashboard Icons'], ['selfhst', 'selfh.st'], ['simpleicons', 'Simple Icons']], source, (v) => { source = v; run(); }), h('div', { class: 'grow' }, q)), out);
+        setTimeout(() => q.focus(), 30);
+      } else if (mode === 'file') {
+        const fi = h('input', { type: 'file', accept: 'image/*,.ico,.svg', hidden: true });
+        const iu = h('input', { type: 'text', placeholder: 'oder Bild-URL: https://…/logo.png' });
+        fi.addEventListener('change', () => {
+          const f = fi.files[0];
+          if (!f) return;
+          if (f.size > 10 * 1024 * 1024) { toast('Datei ist zu groß (max. 10 MB).', true); return; }
+          const u = URL.createObjectURL(f);
+          choose(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+        });
+        body.append(h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn', onclick: () => fi.click() }, ic('image'), 'Datei wählen'), fi,
+          h('div', { class: 'grow' }, iu), h('button', { type: 'button', class: 'btn', onclick: () => { if (iu.value.trim()) choose(proxied(iu.value.trim())); } }, 'Übernehmen')),
+          h('p', { class: 'hint', style: { margin: '6px 0 0' } }, 'Tipp: Ein kopiertes Bild lässt sich jederzeit mit Strg+V einfügen.'));
+      }
+    };
+    // Bild aus der Zwischenablage (Strg+V), solange der Dialog offen ist
+    const onPaste = (e) => {
+      if (!document.body.contains(picker)) { document.removeEventListener('paste', onPaste); return; }
+      const item = Array.from((e.clipboardData && e.clipboardData.items) || []).find((x) => x.type.startsWith('image/'));
+      if (!item) return;
+      e.preventDefault();
+      const u = URL.createObjectURL(item.getAsFile());
+      if (mode !== 'file') { mode = 'file'; drawModes(); draw(); }
+      choose(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+    };
+    document.addEventListener('paste', onPaste);
+    const modesWrap = h('span');
+    const drawModes = () => {
+      clear(modesWrap).append(seg([['none', 'Keins'], ['emoji', 'Emoji'], ['lib', 'Bibliothek'], ['file', 'Datei / URL']], mode, (v) => { mode = v; draw(); drawPreview(); }));
+    };
+    drawModes(); draw(); drawPreview();
+    const picker = h('div', { class: 'gicon-picker' }, h('div', { class: 'row' }, modesWrap, preview), body);
+    return {
+      el: picker,
+      async commit() {
+        if (mode === 'none') { d.icon = ''; d.emoji = ''; return; }
+        if (mode === 'emoji') { d.icon = ''; return; }
+        d.emoji = '';
+        if (pending) d.icon = await uploadIcon(pending);
+      },
+    };
   }
 
   // ---------------------------------------------------------------- Link-Editor
@@ -1740,10 +1921,19 @@
       const c = h('input', { type: 'checkbox', checked: !!st[key], onchange: () => { setSetting({ [key]: c.checked }); tickClock(); } });
       return h('label', { class: 'check' }, c, label);
     };
+    const labelsBox = h('input', { type: 'checkbox', checked: st.railLabels !== false, onchange: (e) => { setSetting({ railLabels: e.target.checked }); applyRailLayout(); } });
+    const railLabels = h('label', { class: 'check' }, labelsBox, 'Seitennamen in der oberen Leiste anzeigen');
+    const syncLabels = () => { const top = settings().railPos === 'top'; labelsBox.disabled = !top; railLabels.classList.toggle('disabled', !top); };
+    const railPos = seg([['left', 'Links'], ['top', 'Oben (Taskleiste)']], st.railPos || 'left', (v) => { setSetting({ railPos: v }); applyRailLayout(); syncLabels(); });
+    syncLabels();
     append(el, [
       field('Farbschema', seg([['dark', 'Dunkel'], ['light', 'Hell'], ['system', 'System']], st.theme, (v) => { setSetting({ theme: v }); applyTheme(); })),
       field('Akzentfarbe', sw),
       field('Kachelgröße', seg([['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']], st.tileSize, (v) => { setSetting({ tileSize: v }); renderBoard(); })),
+      field('Seitenleiste', railPos, 'Oben erscheint die Leiste wie eine Taskleiste über dem Dashboard.'),
+      railLabels,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.railNumbers !== false, onchange: (e) => { setSetting({ railNumbers: e.target.checked }); applyRailLayout(); } }),
+        'Zahlen in der Leiste anzeigen (Tastenkürzel 1–9 und Anzahl im Eingang)'),
       chk('showGreeting', 'Begrüßung anzeigen'),
       chk('showClock', 'Uhrzeit und Datum anzeigen'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.showStatus !== false, onchange: (e) => { setSetting({ showStatus: e.target.checked }); renderBoard(); if (e.target.checked) refreshReach(); } }), 'Erreichbarkeit anzeigen (Punkt hinter dem Namen)'),
@@ -1758,7 +1948,11 @@
       if (!/^https?:\/\/.+%s/.test(se.value.trim())) { toast('Die Adresse muss %s als Platzhalter enthalten.', true); return; }
       setSetting({ searchEngine: se.value.trim() });
     });
+    const start = h('select', { onchange: () => setSetting({ startBoard: start.value }) },
+      h('option', { value: '' }, 'Zuletzt geöffnete Seite'),
+      S.boards.map((b) => h('option', { value: b.id, selected: st.startBoard === b.id }, `${b.emoji ? b.emoji + ' ' : ''}${b.name}${b.own ? '' : ` (von ${b.ownerName})`}`)));
     append(el, [
+      field('Startseite', start, 'Diese Seite erscheint beim Öffnen von LinkDash. Beim Neuladen bleibt die gerade angezeigte Seite offen.'),
       field('Wenn eine Seite kein Overlay erlaubt', seg([['tab', 'Neuer Tab'], ['popup', 'Popup-Fenster']], st.overlayFallback || 'tab', (v) => setSetting({ overlayFallback: v })),
         'Viele Seiten (z. B. eBay, Google, Banken) verbieten das Einbetten. LinkDash prüft das vorab und öffnet sie dann automatisch so.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.archiveDefault, onchange: (e) => setSetting({ archiveDefault: e.target.checked }) }),
