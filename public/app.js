@@ -209,7 +209,8 @@
     ctxEl = h('div', { class: 'ctx', role: 'menu' }, items.map((it) => {
       if (it === '-') return h('hr');
       if (it.note) return h('div', { class: 'note' }, it.note);
-      return h('button', { role: 'menuitem', class: it.danger ? 'danger' : null, onclick: () => { closeCtx(); it.run(); } }, it.icon ? ic(it.icon) : null, it.label);
+      return h('button', { role: 'menuitem', class: [it.danger ? 'danger' : '', it.active ? 'on' : '', it.sub ? 'sub' : ''].join(' ').trim() || null, onclick: () => { closeCtx(); it.run(); } },
+        it.lead || (it.icon ? ic(it.icon) : null), it.label);
     }));
     document.body.append(ctxEl);
     const r = ctxEl.getBoundingClientRect();
@@ -595,15 +596,24 @@
     const own = topBoards().filter((b) => b.own && b !== inbox);
     const shared = topBoards().filter((b) => !b.own);
     const fold = new Set(settings().railFold || []);
+    const menuMode = railHorizontal() && settings().subNav !== 'inline'; // Unterseiten als Auswahlmenü unter der Hauptseite
     rail.append(brand());
     const item = (b, i, sub) => {
       const kids = sub ? [] : childBoards(b);
+      const kidActive = kids.find((k) => k.id === S.cur);
+      const asMenu = menuMode && kids.length > 0;
       const el = h('a', {
-        class: 'board-item' + (b.id === S.cur ? ' active' : '') + (sub ? ' sub' : '') + (kids.length ? ' has-kids' : ''), href: '#/' + b.id, title: b.name, draggable: 'true',
-        onclick: (e) => { e.preventDefault(); selectBoard(b.id); },
+        class: 'board-item' + (b.id === S.cur || (asMenu && kidActive) ? ' active' : '') + (sub ? ' sub' : '') + (kids.length ? ' has-kids' : '') + (asMenu ? ' menu' : ''),
+        href: '#/' + b.id, title: b.name, draggable: 'true',
+        onclick: (e) => {
+          e.preventDefault();
+          // Hauptseite oder eine Unterseite ist schon offen → Auswahl zeigen, sonst Hauptseite öffnen
+          if (asMenu && (b.id === S.cur || kidActive)) subMenu(b, el); else selectBoard(b.id);
+        },
       },
-      h('span', { class: 'board-emoji' + (b.icon ? ' has-img' : '') }, b.icon ? h('img', { src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji || (b.name || '?').slice(0, 1).toUpperCase()),
-      h('span', { class: 'board-name' }, b.name),
+      boardSymbol(b),
+      h('span', { class: 'board-name' }, b.name, asMenu && kidActive ? h('small', { class: 'board-subname' }, kidActive.name) : null),
+      asMenu ? h('span', { class: 'board-caret', role: 'button', title: 'Unterseiten', onclick: (e) => { e.preventDefault(); e.stopPropagation(); subMenu(b, el); } }, ic('down')) : null,
       b.kind === 'inbox' ? (countLinks(b) ? h('span', { class: 'board-count' }, String(countLinks(b))) : null)
         : sub ? null : !b.own ? h('span', { class: 'board-meta' }, b.ownerName) : (i < 9 ? h('span', { class: 'board-key' }, String(i + 1)) : null),
       kids.length ? h('button', {
@@ -663,7 +673,7 @@
     const withKids = (b, i) => {
       rail.append(item(b, i));
       const kids = childBoards(b);
-      if (!kids.length) return;
+      if (!kids.length || menuMode) return;
       const current = b.id === S.cur || kids.some((k) => k.id === S.cur);
       rail.append(h('div', { class: 'board-children' + (fold.has(b.id) && !current ? ' folded' : '') + (current ? ' current' : '') }, kids.map((k) => item(k, 0, true))));
     };
@@ -678,6 +688,17 @@
   }
 
   const countLinks = (b) => b.groups.reduce((n, g) => n + g.links.length, 0);
+  const boardSymbol = (b) => h('span', { class: 'board-emoji' + (b.icon ? ' has-img' : '') },
+    b.icon ? h('img', { src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji || (b.name || '?').slice(0, 1).toUpperCase());
+  const narrowRail = matchMedia('(max-width: 860px)');
+  const railHorizontal = () => settings().railPos === 'top' || narrowRail.matches;
+  narrowRail.addEventListener('change', () => { if (S.user && els.rail) renderRail(); });
+  // Auswahlmenü mit Hauptseite und Unterseiten direkt unter dem Eintrag in der Leiste
+  function subMenu(b, anchor) {
+    const r = anchor.getBoundingClientRect();
+    const entry = (x, sub) => ({ lead: boardSymbol(x), label: x.name, active: x.id === S.cur, sub, run: () => selectBoard(x.id) });
+    showCtx(r.left, r.bottom + 6, [entry(b, false), '-', ...childBoards(b).map((k) => entry(k, true))]);
+  }
   // Unterseiten: eine Ebene; ist die Hauptseite nicht sichtbar, erscheint die Unterseite als Hauptseite
   const parentOf = (b) => {
     const p = b && b.parent ? S.boards.find((x) => x.id === b.parent) : null;
@@ -711,10 +732,10 @@
   setInterval(syncBoards, 90000);
 
   // Reihenfolge wie in der Leiste: Eingang, dann Seiten mit ihren Unterseiten
-  function navOrder() {
+  function navOrder(withSubs = true) {
     const inbox = S.boards.find((b) => b.kind === 'inbox' && b.own);
     const out = inbox ? [inbox] : [];
-    for (const b of [...topBoards().filter((x) => x.own && x !== inbox), ...topBoards().filter((x) => !x.own)]) out.push(b, ...childBoards(b));
+    for (const b of [...topBoards().filter((x) => x.own && x !== inbox), ...topBoards().filter((x) => !x.own)]) out.push(b, ...(withSubs ? childBoards(b) : []));
     return out;
   }
   // Handy/Tablet: waagerecht wischen wechselt zur vorigen/nächsten Seite
@@ -735,8 +756,10 @@
       const quick = Date.now() - t0.at < 700;
       t0 = null;
       if (!quick || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
-      const list = navOrder();
-      const i = list.findIndex((b) => b.id === S.cur);
+      const subs = settings().swipeSubs !== false;
+      const list = navOrder(subs);
+      const here = subs ? curBoard() : (parentOf(curBoard()) || curBoard()); // auf einer Unterseite: von der Hauptseite aus weiter
+      const i = list.findIndex((b) => b.id === (here && here.id));
       const next = list[i + (dx < 0 ? 1 : -1)];
       if (!next) return;
       selectBoard(next.id);
@@ -830,8 +853,12 @@
   const isAndroid = /Android/i.test(navigator.userAgent);
   // Welche Art der Installation angeboten wird: eigenes App-Fenster oder Verknüpfung als normaler Browser-Tab
   function applyManifest() {
-    const link = document.querySelector('link[rel="manifest"]');
-    if (link) link.href = settings().pwaMode === 'browser' ? '/manifest.webmanifest?mode=browser' : '/manifest.webmanifest';
+    const mode = settings().pwaMode === 'browser' ? 'browser' : 'app';
+    try { localStorage.setItem('ld-pwa', mode); } catch { /* egal */ } // wirkt ab dem nächsten Laden (theme-init.js)
+    let link = document.querySelector('link[rel="manifest"]');
+    if (!link) { link = h('link', { rel: 'manifest' }); document.head.append(link); }
+    const href = mode === 'browser' ? '/manifest.webmanifest?mode=browser' : '/manifest.webmanifest';
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href);
   }
 
   function openLink(l, mode) {
@@ -2111,7 +2138,7 @@
     const labelsBox = h('input', { type: 'checkbox', checked: st.railLabels !== false, onchange: (e) => { setSetting({ railLabels: e.target.checked }); applyRailLayout(); } });
     const railLabels = h('label', { class: 'check' }, labelsBox, 'Seitennamen in der oberen Leiste anzeigen');
     const syncLabels = () => { const top = settings().railPos === 'top'; labelsBox.disabled = !top; railLabels.classList.toggle('disabled', !top); };
-    const railPos = seg([['left', 'Links'], ['top', 'Oben (Taskleiste)']], st.railPos || 'left', (v) => { setSetting({ railPos: v }); applyRailLayout(); syncLabels(); });
+    const railPos = seg([['left', 'Links'], ['top', 'Oben (Taskleiste)']], st.railPos || 'left', (v) => { setSetting({ railPos: v }); applyRailLayout(); renderRail(); syncLabels(); });
     syncLabels();
     append(el, [
       field('Farbschema', seg([['dark', 'Dunkel'], ['amoled', 'AMOLED (Schwarz)'], ['light', 'Hell'], ['system', 'System']], st.theme, (v) => { setSetting({ theme: v }); applyTheme(); syncSysDark(); })),
@@ -2121,6 +2148,8 @@
       searchPosField,
       ipField,
       field('Seitenleiste', railPos, 'Oben erscheint die Leiste wie eine Taskleiste über dem Dashboard.'),
+      field('Unterseiten in der oberen Leiste und am Handy', seg([['popup', 'Als Auswahlmenü'], ['inline', 'Neben der Hauptseite']], st.subNav || 'popup', (v) => { setSetting({ subNav: v }); renderRail(); }),
+        '„Als Auswahlmenü“: Pfeil an der Hauptseite (oder erneutes Tippen) öffnet die Unterseiten darunter. In der Leiste links stehen Unterseiten immer eingerückt darunter.'),
       railLabels,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.railNumbers !== false, onchange: (e) => { setSetting({ railNumbers: e.target.checked }); applyRailLayout(); } }),
         'Zahlen in der Leiste anzeigen (Tastenkürzel 1–9 und Anzahl im Eingang)'),
@@ -2153,10 +2182,12 @@
       h('div', { class: 'section' }, h('h4', null, 'Als App (Handy/PC)'),
         field('Installieren als', seg([['app', 'Eigenes App-Fenster'], ['browser', 'Verknüpfung (Browser-Tab)']], st.pwaMode || 'app', (v) => { setSetting({ pwaMode: v }); applyManifest(); }),
           '„Eigenes App-Fenster“: ohne Adressleiste; Firefox öffnet Links darin in einem eingebetteten Fenster (dort ⋮ → „In Firefox öffnen“). '
-          + '„Verknüpfung“: das Symbol auf dem Startbildschirm öffnet LinkDash als normalen Tab, Links öffnen als neue Tabs. Nach dem Umstellen die App bzw. Verknüpfung einmal entfernen und neu hinzufügen.'),
+          + '„Verknüpfung“: das Symbol auf dem Startbildschirm öffnet LinkDash als normalen Tab, Links öffnen als neue Tabs. Nach dem Umstellen: alte App/Verknüpfung entfernen, diese Seite neu laden, dann neu hinzufügen.'),
         installBox(),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.swipe !== false, onchange: (e) => setSetting({ swipe: e.target.checked }) }),
-          'Handy/Tablet: nach links/rechts wischen wechselt die Seite')),
+          'Handy/Tablet: nach links/rechts wischen wechselt die Seite'),
+        h('label', { class: 'check sub' }, h('input', { type: 'checkbox', checked: st.swipeSubs === false, onchange: (e) => setSetting({ swipeSubs: !e.target.checked }) }),
+          'Beim Wischen Unterseiten überspringen (nur zwischen Hauptseiten wechseln)')),
       h('div', { class: 'section' }, h('h4', null, 'Tastenkürzel'),
         h('table', { class: 'list' }, [
           ['/', 'Suche fokussieren (oder einfach lostippen)'], ['1 – 9', 'Seite wechseln'], ['E', 'Bearbeiten ein/aus'], ['Esc', 'Schließen / Bearbeiten beenden'],

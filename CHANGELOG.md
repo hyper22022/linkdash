@@ -2,6 +2,15 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.6.0] – 2026-12-08
+
+### Neu
+- Unterseiten in der oberen Leiste und am Handy wahlweise als **Auswahlmenü**: Pfeil an der Hauptseite (oder erneutes Tippen auf die offene Hauptseite) zeigt Hauptseite und Unterseiten darunter; die gerade offene Unterseite steht klein unter dem Namen der Hauptseite. „Neben der Hauptseite“ bleibt wählbar (*Einstellungen → Darstellung*).
+- Wischen: Option „Unterseiten überspringen“ – dann wechselt das Wischen nur zwischen Hauptseiten (*Einstellungen → Verhalten*).
+
+### Behoben
+- „Installieren als: Verknüpfung“ wurde von Firefox ignoriert, weil Firefox das App-Manifest nur beim Laden der Seite liest. Die gewählte Variante wird jetzt schon beim Seitenaufbau gesetzt.
+
 ## [1.5.0] – 2026-12-08
 
 ### Neu
@@ -80,6 +89,7 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.6.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.6.0
 [1.5.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.5.0
 [1.4.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.4.0
 [1.3.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.3.0

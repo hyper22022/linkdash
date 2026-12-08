@@ -1,6 +1,6 @@
 {
   "name": "linkdash",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Selbst gehostetes Link-Dashboard mit Lesezeichen, Archiv, Browser-Erweiterung, Mehrbenutzerverwaltung und TOTP-2FA – ohne Abhängigkeiten",
   "main": "server.js",
   "private": true,
