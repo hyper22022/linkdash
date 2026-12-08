@@ -3,6 +3,18 @@
   'use strict';
 
   // ================================================================ Hilfen
+  // Läuft im Popout der Windows-Begleit-App (WebView2)? Links gehen dann an den Browser des Systems.
+  const COMPANION = (() => {
+    const host = window.chrome && window.chrome.webview;
+    if (!host) return false;
+    try {
+      if (new URLSearchParams(location.search).get('companion') === '1') sessionStorage.setItem('ld-companion', '1');
+      return sessionStorage.getItem('ld-companion') === '1';
+    } catch { return new URLSearchParams(location.search).get('companion') === '1'; }
+  })();
+  const toHost = (msg) => { try { window.chrome.webview.postMessage(msg); } catch { /* kein Host */ } };
+  if (COMPANION) document.documentElement.classList.add('companion');
+
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
@@ -210,8 +222,10 @@
     ctxEl = h('div', { class: 'ctx', role: 'menu' }, items.map((it) => {
       if (it === '-') return h('hr');
       if (it.note) return h('div', { class: 'note' }, it.note);
-      return h('button', { role: 'menuitem', class: [it.danger ? 'danger' : '', it.active ? 'on' : '', it.cls || ''].join(' ').trim() || null, onclick: () => { closeCtx(); it.run(); } },
+      const btn = h('button', { role: 'menuitem', class: [it.danger ? 'danger' : '', it.active ? 'on' : '', it.cls || ''].join(' ').trim() || null, onclick: () => { closeCtx(); it.run(); } },
         it.lead || (it.icon ? ic(it.icon) : null), it.label);
+      if (it.init) it.init(btn);
+      return btn;
     }));
     document.body.append(ctxEl);
     const r = ctxEl.getBoundingClientRect();
@@ -322,8 +336,8 @@
     const n = parseInt(hex.slice(1), 16);
     return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   }
-  async function uploadIcon(dataUrl) {
-    const r = await api('POST', '/api/icons', { dataUrl });
+  async function uploadIcon(dataUrl, keep = false) {
+    const r = await api('POST', '/api/icons', { dataUrl, keep });
     return r.id;
   }
   /** Probiert Kandidaten der Reihe nach; liefert das erste brauchbare Icon. */
@@ -389,7 +403,7 @@
       }[q.get('login_error')];
       if (msg) setTimeout(() => toast(msg, true), 300);
       if (q.get('oidc') === 'linked') setTimeout(() => toast('Konto verknüpft – du kannst dich jetzt darüber anmelden.'), 300);
-      history.replaceState(null, '', location.pathname + location.hash);
+      history.replaceState(null, '', location.pathname + (COMPANION ? '?companion=1' : '') + location.hash);
     }
     if (S.status.setupRequired) return renderSetup();
     if (S.status.loggedIn) return loadApp();
@@ -591,7 +605,7 @@
   let springTimer = null;
   // Aufräumen, auch wenn das gezogene Element inzwischen neu gezeichnet wurde
   document.addEventListener('dragend', () => endDrag(), true);
-  document.addEventListener('drop', () => setTimeout(() => { if (drag && drag.type === 'link') endDrag(); }, 0));
+  document.addEventListener('drop', () => setTimeout(() => { if (drag && (drag.type === 'link' || drag.type === 'group')) endDrag(); }, 0));
   // App-Installation (Chrome/Edge bieten einen Dialog an, Firefox über das Menü)
   let installPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
@@ -657,43 +671,22 @@
       el.addEventListener('dragstart', (e) => { drag = { type: 'board', id: b.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.name); });
       el.addEventListener('dragend', () => { drag = null; $$('.board-item').forEach((x) => x.classList.remove('drop-target', 'drag-over-top')); });
       el.addEventListener('dragover', (e) => {
-        if (!drag) return;
-        if (drag.type === 'board' && drag.id !== b.id) { e.preventDefault(); el.classList.add('drag-over-top'); }
-        if (drag.type === 'link' && b.canEdit && b.id !== S.cur) {
-          e.preventDefault();
-          el.classList.add('drop-target');
-          // kurz darüber halten öffnet die Seite – dann direkt in eine Gruppe fallen lassen
-          if (b.id !== S.cur && !springTimer) {
-            el.classList.add('spring');
-            springTimer = setTimeout(() => { springTimer = null; el.classList.remove('spring'); selectBoard(b.id); }, 650);
-          }
-        }
+        if (drag && drag.type === 'board' && drag.id !== b.id) { e.preventDefault(); el.classList.add('drag-over-top'); }
       });
-      el.addEventListener('dragleave', () => { el.classList.remove('drop-target', 'drag-over-top', 'spring'); clearTimeout(springTimer); springTimer = null; });
-      el.addEventListener('drop', async (e) => {
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over-top'));
+      el.addEventListener('drop', (e) => {
+        if (!drag || drag.type !== 'board') return;
         e.preventDefault();
-        el.classList.remove('drop-target', 'drag-over-top', 'spring');
-        clearTimeout(springTimer); springTimer = null;
-        if (!drag) return;
-        if (drag.type === 'link' && drag.boardId === b.id) { endDrag(); return; }
-        if (drag.type === 'board') {
-          const ids = S.boards.map((x) => x.id).filter((x) => x !== drag.id);
-          ids.splice(ids.indexOf(b.id), 0, drag.id);
-          S.boards.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
-          setSetting({ boardOrder: ids });
-          renderRail();
-        } else if (drag.type === 'link') {
-          const d = drag;
-          drag = null;
-          await flushNow(d.boardId);
-          try {
-            const r = await api('POST', '/api/move-link', { fromBoard: d.boardId, toBoard: b.id, linkId: d.linkId, toGroup: b.groups[0] && b.groups[0].id });
-            replaceBoard(r.from); replaceBoard(r.to);
-            renderRail(); renderBoard();
-            toast(`Nach „${b.name}“${r.to.groups[0] ? ' › ' + (r.to.groups[0].title || 'Ohne Titel') : ''} verschoben`);
-          } catch (ex) { toast(ex.message, true); }
-        }
+        el.classList.remove('drag-over-top');
+        const ids = S.boards.map((x) => x.id).filter((x) => x !== drag.id);
+        ids.splice(ids.indexOf(b.id), 0, drag.id);
+        S.boards.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        setSetting({ boardOrder: ids });
+        renderRail();
       });
+      // Links und Gruppen auf eine Seite ziehen; kurz darüber halten öffnet die Seite
+      // (Leiste oben: bei Seiten mit Unterseiten öffnet sich stattdessen deren Auswahlmenü)
+      boardDropZone(el, b, asMenu ? () => subMenu(b, el, true) : null);
       return el;
     };
     // Hauptseite mit ihren Unterseiten. Unterseiten sind sichtbar, solange nicht eingeklappt (links)
@@ -722,12 +715,76 @@
   const railHorizontal = () => settings().railPos === 'top' || narrowRail.matches;
   narrowRail.addEventListener('change', () => { if (S.user && els.rail) renderRail(); });
   // Auswahlmenü mit Hauptseite und Unterseiten direkt unter dem Eintrag in der Leiste
-  function subMenu(b, anchor) {
+  // ---------------------------------------------------------------- Auf Seiten ziehen (Leiste, Unterseiten-Menü)
+  let sprung = null; // Seite, deren Unterseiten-Menü beim Ziehen schon aufgeklappt wurde
+  const canDropOn = (t) => !!drag && (drag.type === 'link' || drag.type === 'group') && t.canEdit && t.id !== drag.boardId;
+  function boardDropZone(el, t, spring) {
+    el.addEventListener('dragover', (e) => {
+      const ok = canDropOn(t);
+      // Seite mit Unterseiten-Menü: auch wenn sie selbst kein Ziel ist (z. B. Quelle), öffnet Halten das Menü
+      if (!ok && !(spring && drag && (drag.type === 'link' || drag.type === 'group'))) return;
+      e.preventDefault();
+      if (ok) { e.dataTransfer.dropEffect = 'move'; el.classList.add('drop-target'); }
+      if (springTimer || sprung === t.id || (t.id === S.cur && !spring)) return;
+      el.classList.add('spring');
+      springTimer = setTimeout(() => {
+        springTimer = null;
+        el.classList.remove('spring');
+        if (spring) { sprung = t.id; spring(); } else { closeCtx(); selectBoard(t.id); }
+      }, 650);
+    });
+    el.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      el.classList.remove('drop-target', 'spring');
+      clearTimeout(springTimer); springTimer = null;
+    });
+    el.addEventListener('drop', (e) => {
+      if (!canDropOn(t)) { if (spring) e.preventDefault(); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('drop-target', 'spring');
+      const d = drag;
+      endDrag();
+      closeCtx();
+      dropOnBoard(d, t);
+    });
+  }
+  /** Gezogenen Link bzw. gezogene Gruppe auf Seite t ablegen (Link → erste Gruppe, Gruppe → ans Ende). */
+  async function dropOnBoard(d, t) {
+    if (d.type === 'group') return moveGroupAcross(d, t);
+    await flushNow(d.boardId);
+    await flushNow(t.id);
+    try {
+      const r = await api('POST', '/api/move-link', { fromBoard: d.boardId, toBoard: t.id, linkId: d.linkId, toGroup: t.groups[0] && t.groups[0].id });
+      replaceBoard(r.from); replaceBoard(r.to);
+      renderRail(); renderBoard();
+      toast(`Nach „${boardLabel(t)}“${r.to.groups[0] ? ' › ' + (r.to.groups[0].title || 'Ohne Titel') : ''} verschoben`);
+    } catch (ex) { toast(ex.message, true); }
+  }
+  /** Gruppe samt Links auf eine andere Seite verschieben (serverseitig in einem Schritt). idx = Position, sonst ans Ende. */
+  async function moveGroupAcross(d, t, idx) {
+    const from = S.boards.find((x) => x.id === d.boardId);
+    const g = from && from.groups.find((x) => x.id === d.groupId);
+    if (!g) return;
+    await flushNow(d.boardId);
+    await flushNow(t.id);
+    try {
+      const r = await api('POST', '/api/move-group', { fromBoard: d.boardId, toBoard: t.id, groupId: d.groupId, toIndex: Number.isInteger(idx) ? idx : undefined });
+      replaceBoard(r.from); replaceBoard(r.to);
+      renderRail(); renderBoard();
+      toast(`Gruppe „${g.title || 'Ohne Titel'}“ nach „${boardLabel(t)}“ verschoben`);
+    } catch (ex) { toast(ex.message, true); }
+  }
+
+  function subMenu(b, anchor, forDrop) {
     const r = anchor.getBoundingClientRect();
     const st = settings();
     const icons = !!st.subIcons;
     const cls = 'sub' + (st.subIndent !== false ? ' indent' : '') + (icons ? ' with-icon' : '');
-    const entry = (x, sub) => ({ lead: !sub || icons ? boardSymbol(x) : null, label: x.name, active: x.id === S.cur, cls: sub ? cls : '', run: () => selectBoard(x.id) });
+    const entry = (x, sub) => ({
+      lead: !sub || icons ? boardSymbol(x) : null, label: x.name, active: x.id === S.cur, cls: sub ? cls : '', run: () => selectBoard(x.id),
+      init: forDrop ? (el) => boardDropZone(el, x) : null, // beim Ziehen: Einträge nehmen Links/Gruppen an
+    });
     showCtx(r.left, r.bottom + 6, [entry(b, false), '-', ...childBoards(b).map((k) => entry(k, true))]);
   }
   // Unterseiten: eine Ebene; ist die Hauptseite nicht sichtbar, erscheint die Unterseite als Hauptseite
@@ -905,6 +962,7 @@
   }
 
   function openLink(l, mode) {
+    if (COMPANION && /^https?:/i.test(l.url)) { toHost({ type: 'open', url: l.url }); return; }
     mode = mode || effMode(l);
     if (mode === 'same') { location.href = l.url; return; }
     if (mode === 'popup') {
@@ -993,7 +1051,7 @@
     if (S.edit) {
       area.append(h('div', { class: 'editbar' },
         h('span', { class: 'title' }, 'Bearbeiten'),
-        h('span', { class: 'hint' }, 'Links jederzeit ziehbar · über einer Seite links kurz halten = Seite öffnen · rechten Gruppenrand ziehen = Breite'),
+        h('span', { class: 'hint' }, 'Links und Gruppen (am Titel) auf eine Seite in der Leiste ziehen = verschieben · kurz darüber halten = Seite öffnen · rechten Gruppenrand ziehen = Breite'),
         h('button', { class: 'btn small', onclick: () => editGroup(b, null) }, ic('plus'), 'Gruppe'),
         h('button', { class: 'btn small', onclick: () => autoIcons(b) }, ic('wand'), 'Fehlende Icons'),
         b.kind !== 'inbox' && !parentOf(b) ? h('button', { class: 'btn small', title: 'Unterseite dieser Seite anlegen', onclick: () => editBoardMeta(null, { parent: b.id }) }, ic('plus'), 'Unterseite') : null,
@@ -1004,7 +1062,28 @@
     const grid = h('div', { class: 'groups' });
     if (b.columns) { grid.dataset.cols = b.columns; grid.style.setProperty('--cols', b.columns); }
     b.groups.forEach((g) => grid.append(renderGroup(b, g)));
-    if (S.edit) grid.append(h('button', { class: 'add-group', onclick: () => editGroup(b, null) }, h('span', { class: 'row' }, ic('plus'), 'Gruppe hinzufügen')));
+    if (S.edit) {
+      const add = h('button', { class: 'add-group', onclick: () => editGroup(b, null) }, h('span', { class: 'row' }, ic('plus'), 'Gruppe hinzufügen'));
+      grid.append(add);
+      // Gruppe auf freie Fläche bzw. „Gruppe hinzufügen“ ziehen = ans Ende (auch von einer anderen Seite)
+      grid.addEventListener('dragover', (e) => {
+        if (!drag || drag.type !== 'group' || !b.canEdit || e.target.closest('.group')) return;
+        e.preventDefault();
+        add.classList.add('drop-into');
+      });
+      grid.addEventListener('dragleave', (e) => { if (!grid.contains(e.relatedTarget)) add.classList.remove('drop-into'); });
+      grid.addEventListener('drop', (e) => {
+        if (!drag || drag.type !== 'group' || e.target.closest('.group')) return;
+        e.preventDefault();
+        const d = drag;
+        endDrag();
+        if (d.boardId !== b.id) { moveGroupAcross(d, b); return; }
+        const from = b.groups.findIndex((x) => x.id === d.groupId);
+        if (from < 0) return;
+        b.groups.push(...b.groups.splice(from, 1));
+        saveBoard(b); renderBoard();
+      });
+    }
     if (!b.groups.length && !S.edit) {
       area.append(h('div', { class: 'empty-board' }, h('h3', null, 'Diese Seite ist leer'),
         b.canEdit ? [h('p', null, 'Füge eine Gruppe hinzu und sammle darin deine Links.'), h('button', { class: 'btn primary', onclick: () => { S.edit = true; renderBoard(); editGroup(b, null); } }, ic('plus'), 'Erste Gruppe anlegen')]
@@ -1025,7 +1104,7 @@
     const sec = h('section', { class: `group w${g.width || 1}` + (g.collapsed ? ' collapsed' : ''), dataset: { id: g.id } });
     if (g.color) sec.style.setProperty('--gc', g.color);
     const head = h('div', { class: 'group-head' },
-      g.color || !(g.icon || g.emoji) ? h('span', { class: 'dot' }) : null,
+      g.color ? h('span', { class: 'dot' }) : null, // ohne Farbe kein (grauer) Punkt
       g.icon ? h('img', { class: 'gicon', src: `/icons/${g.icon}.png`, alt: '' }) : g.emoji ? h('span', { class: 'gemoji' }, g.emoji) : null,
       h('h3', null, g.title || 'Ohne Titel'),
       g.sort && g.sort !== 'manual' ? h('span', { class: 'badge', title: 'Automatisch sortiert' }, ({ az: 'A–Z', za: 'Z–A', new: 'Neueste' })[g.sort]) : null,
@@ -1069,7 +1148,7 @@
           if (Math.abs(ev.clientX - x0) > 3) moved = true;
           const px = startW + (ev.clientX - x0);
           w = Math.max(1, Math.min(m.cols, Math.round((px + m.gap) / (m.colW + m.gap))));
-          sec.style.gridColumn = `span ${w}`;
+          sec.style.width = spanPx(m, w) + 'px';
           sec.style.setProperty('--ghost', Math.max(120, px) + 'px');
           show();
         };
@@ -1095,15 +1174,23 @@
       head.addEventListener('dragend', endDrag);
     }
     sec.addEventListener('dragover', (e) => {
-      if (drag && drag.type === 'group' && drag.groupId !== g.id) { e.preventDefault(); sec.classList.add('drop-before'); }
+      if (drag && drag.type === 'group' && (drag.groupId !== g.id || drag.boardId !== b.id) && b.canEdit) { e.preventDefault(); e.stopPropagation(); sec.classList.add('drop-before'); }
       else if (drag && drag.type === 'link' && b.canEdit) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; sec.classList.add('drop-into'); }
       else if (!drag && b.canEdit && hasUrl(e)) { e.preventDefault(); sec.classList.add('drop-into'); }
     });
     sec.addEventListener('dragleave', (e) => { if (!sec.contains(e.relatedTarget)) sec.classList.remove('drop-before', 'drop-into'); });
     sec.addEventListener('drop', (e) => {
       sec.classList.remove('drop-before', 'drop-into');
-      if (drag && drag.type === 'group') {
+      if (drag && drag.type === 'group' && drag.boardId !== b.id) {
+        // Gruppe von einer anderen Seite (über die Leiste hierher gewechselt) vor dieser Gruppe einfügen
         e.preventDefault();
+        e.stopPropagation();
+        const d = drag;
+        endDrag();
+        moveGroupAcross(d, b, b.groups.indexOf(g));
+      } else if (drag && drag.type === 'group') {
+        e.preventDefault();
+        e.stopPropagation();
         const from = b.groups.findIndex((x) => x.id === drag.groupId);
         if (from < 0) return;
         const [moved] = b.groups.splice(from, 1);
@@ -1131,6 +1218,7 @@
   const hasUrl = (e) => Array.from(e.dataTransfer.types || []).includes('text/uri-list');
   function endDrag() {
     drag = null;
+    sprung = null;
     clearTimeout(springTimer); springTimer = null;
     document.body.classList.remove('dragging-link');
     $$('.spring').forEach((x) => x.classList.remove('spring'));
@@ -1152,13 +1240,18 @@
   }
 
   /** Spaltenanzahl/-breite des Gruppen-Rasters ermitteln. */
+  // Gruppen liegen in einem umbrechenden Fluss: feste Breiten in „Spalten“ eines gedachten Rasters,
+  // automatische Breiten exakt nach Inhalt (kein Aufrunden auf ganze Spalten → kein verschenkter Platz).
+  const MIN_COL = 280;
   function gridMetrics(grid) {
-    const cs = getComputedStyle(grid);
-    const cols = Math.max(1, cs.gridTemplateColumns.split(' ').filter(Boolean).length);
-    const gap = parseFloat(cs.columnGap) || 0;
-    const colW = (grid.clientWidth - gap * (cols - 1)) / cols;
-    return { cols, gap, colW };
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 18;
+    const W = grid.clientWidth;
+    const b = curBoard();
+    const cols = W < 600 ? 1 : Math.max(1, (b && b.columns) || Math.floor((W + gap) / (MIN_COL + gap)));
+    const colW = (W - gap * (cols - 1)) / cols;
+    return { cols, gap, colW, W };
   }
+  const spanPx = (m, n) => Math.min(m.W, n * m.colW + (n - 1) * m.gap);
   /** Gruppenbreiten auf die tatsächlich vorhandenen Spalten begrenzen (sonst bricht das Raster). */
   /** Benötigte Breite einer Gruppe aus ihrem Inhalt bestimmen (für „automatisch“). */
   function neededWidth(sec, g) {
@@ -1187,7 +1280,7 @@
       widths.push(Math.min(need, 560));
     }
     widths.sort((x, y) => x - y);
-    const item = widths.length ? Math.max(160, widths[widths.length <= 4 ? widths.length - 1 : Math.floor((widths.length - 1) * 0.8)]) : 120;
+    const item = widths.length ? Math.max(140, widths[widths.length <= 4 ? widths.length - 1 : Math.floor((widths.length - 1) * 0.8)]) : 120;
     const per = autoPer(g) || 1;
     return pad + per * (item + 6) + (per - 1) * gap;
   }
@@ -1197,28 +1290,31 @@
     if (g.width || !(g.layout === 'rows' || g.layout === 'list')) return 0;
     return g.links.length >= 10 ? 2 : 1;
   }
-  const spanCache = new Map(); // im Bearbeiten-Modus dieselbe Breite wie in der Ansicht verwenden
-  /** Gruppenbreiten setzen: feste Spalten (begrenzt auf das Raster) oder automatisch nach Inhalt. */
+  const widthCache = new Map(); // im Bearbeiten-Modus dieselbe Breite wie in der Ansicht verwenden
+  /** Gruppenbreiten setzen: feste Spalten oder automatisch exakt nach Inhalt. */
   function applySpans() {
     const grid = $('.groups');
     if (!grid) return;
     const m = gridMetrics(grid);
     const b = curBoard();
+    const narrow = m.cols === 1;
     $$('.group', grid).forEach((sec) => {
       const g = b && b.groups.find((x) => x.id === sec.dataset.id);
       if (!g) return;
-      if (g.width) { sec.style.gridColumn = `span ${Math.min(g.width, m.cols)}`; sec.classList.remove('auto-w'); return; }
-      sec.classList.add('auto-w');
-      const key = g.id + ':' + m.cols;
-      let span = S.edit ? spanCache.get(key) : 0;
-      if (!span) {
-        sec.style.gridColumn = 'span 1';
-        const need = neededWidth(sec, g);
-        span = Math.max(1, Math.min(m.cols, Math.ceil((need + m.gap) / (m.colW + m.gap) - 0.02)));
-        if (!S.edit) spanCache.set(key, span);
+      sec.classList.toggle('auto-w', !g.width);
+      if (narrow) { sec.style.width = '100%'; return; }
+      if (g.width) { sec.style.width = spanPx(m, Math.min(g.width, m.cols)) + 'px'; return; }
+      const key = g.id + ':' + Math.round(m.W);
+      let w = S.edit ? widthCache.get(key) : 0;
+      if (!w) {
+        sec.style.width = '200px'; // schmal messen: gekürzte Titel verraten über scrollWidth ihre volle Länge
+        w = Math.min(m.W, Math.max(200, Math.ceil(neededWidth(sec, g)) + 2));
+        if (!S.edit) widthCache.set(key, w);
       }
-      sec.style.gridColumn = `span ${span}`;
+      sec.style.width = w + 'px';
     });
+    const add = $('.add-group', grid);
+    if (add) add.style.width = narrow ? '100%' : Math.min(m.colW, 320) + 'px';
   }
   window.addEventListener('resize', debounce(applySpans, 100));
 
@@ -1338,6 +1434,25 @@
     setTimeout(() => inp.select(), 40);
   }
 
+  /** Gruppe auf eine andere Seite/Unterseite verschieben – Alternative zum Ziehen (z. B. am Handy). */
+  function moveGroupDlg(b, g) {
+    const targets = navOrder(true).filter((x) => x.canEdit && x.id !== b.id);
+    if (!targets.length) return;
+    const sel = h('select', null, targets.map((x) => h('option', { value: x.id }, `${boardLabel(x)}${x.kind === 'inbox' ? ' (Eingang)' : ''}`)));
+    const go = () => {
+      const t = targets.find((x) => x.id === sel.value);
+      m.close();
+      if (t) moveGroupAcross({ type: 'group', boardId: b.id, groupId: g.id }, t);
+    };
+    sel.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+    const m = openModal({
+      title: `Gruppe „${g.title || 'Ohne Titel'}“ verschieben`,
+      body: [field('Auf Seite', sel, 'Die Gruppe wird mit allen Links ans Ende der Seite verschoben.')],
+      foot: [h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'), h('button', { class: 'btn primary', onclick: go }, ic('move'), 'Verschieben')],
+    });
+    sel.focus();
+  }
+
   function moveLinkDlg(b, g, l) {
     const targets = S.boards.filter((x) => x.canEdit);
     const label = (x) => `${boardLabel(x)}${x.kind === 'inbox' ? ' (Eingang)' : ''}`;
@@ -1420,6 +1535,7 @@
     if (mode !== 'tab' && !S.edit) a.append(h('span', { class: 'mode', title: MODE_LABEL[mode] }, ic(MODE_ICON[mode])));
     a.addEventListener('click', (e) => {
       if (S.edit) { e.preventDefault(); if (!e.target.closest('.mv')) editLink(b, g, l); return; }
+      if (COMPANION) { e.preventDefault(); openLink(l); return; } // Begleit-App: immer im Browser des Systems
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // Browser-Standard (Hintergrund-Tab etc.)
       if (mode === 'popup' || mode === 'overlay') { e.preventDefault(); openLink(l, mode); }
     });
@@ -1549,18 +1665,22 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, items.length - 1); render(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); render(); }
       else if (e.key === 'Enter') { e.preventDefault(); go(sel, e.ctrlKey || e.metaKey); }
-      else if (e.key === 'Escape') { input.value = ''; render(); input.blur(); }
+      else if (e.key === 'Escape') { if (input.value) e.stopPropagation(); input.value = ''; render(); input.blur(); }
     });
     input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 120));
     input.addEventListener('focus', render);
   }
+
+  // Begleit-App: beim Einblenden des Popouts direkt tippen können
+  window.ldCompanionShown = () => { if (els.search) { els.search.focus(); els.search.select(); } };
 
   // ---------------------------------------------------------------- Tastatur
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (ctxEl) { closeCtx(); return; }
       if (stack.length) { stack[stack.length - 1].close(); return; }
-      if (S.edit) { S.edit = false; renderBoard(); }
+      if (S.edit) { S.edit = false; renderBoard(); return; }
+      if (COMPANION) toHost({ type: 'hide' }); // Popout der Begleit-App schließen
       return;
     }
     if (!S.user || !els.search || stack.length) return;
@@ -1677,7 +1797,7 @@
       field('Titel', title),
       field('Beschreibung', desc, 'Erscheint unter dem Titel (abschaltbar unter Einstellungen → Darstellung).'),
       field('Farbe', sw),
-      field('Icon', iconPick.el, 'Erscheint vor dem Gruppentitel. Mit gewählter Farbe bleibt zusätzlich der Farbpunkt sichtbar.'),
+      field('Icon', iconPick.el, 'Erscheint vor dem Gruppentitel. Der Farbpunkt erscheint nur, wenn eine Farbe gewählt ist.'),
       field('Breite (Spalten)', seg([[0, 'Automatisch'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], d.width || 0, (v) => { d.width = v; }),
         '„Automatisch“ passt die Breite an den längsten Linknamen bzw. die Anzahl Kacheln an. Feste Breite auch direkt im Bearbeiten-Modus: rechten Rand ziehen (Doppelklick = automatisch).'),
       field('Links pro Zeile', seg([[0, 'Automatisch'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], d.perRow || 0, (v) => { d.perRow = v; }),
@@ -1702,6 +1822,7 @@
             saveBoard(b); m.close(); renderBoard();
           },
         }, ic('trash'), 'Löschen') : null,
+        !isNew && S.boards.some((x) => x.canEdit && x.id !== b.id) ? h('button', { class: 'btn', title: 'Gruppe samt Links auf eine andere Seite verschieben', onclick: () => { m.close(); moveGroupDlg(b, g); } }, ic('move'), 'Verschieben …') : null,
         h('button', { class: 'btn', onclick: () => m.close() }, 'Abbrechen'),
         h('button', {
           class: 'btn primary', onclick: async (ev) => {
@@ -1718,20 +1839,49 @@
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') m.el.querySelector('.btn.primary').click(); });
   }
 
+  /** Raster der eigenen (hochgeladenen/eingefügten) Icons. onPick(id), isOn() → aktuell gewählte id */
+  function ownIconGrid(onPick, isOn) {
+    const out = h('div', null, h('p', { class: 'hint' }, 'Lade …'));
+    (async () => {
+      let list = [];
+      try { list = (await api('GET', '/api/me/icons')).icons; } catch (e) { clear(out).append(h('p', { class: 'err' }, e.message)); return; }
+      const draw = () => {
+        clear(out);
+        if (!list.length) { out.append(h('p', { class: 'hint' }, 'Noch keine eigenen Icons. Bilder aus „Datei / URL“ oder per Strg+V landen automatisch hier.')); return; }
+        const grid = h('div', { class: 'icon-grid own' });
+        list.forEach((id) => {
+          const b = h('button', { type: 'button', class: 'icon-cand' + (isOn() === id ? ' on' : ''), title: 'Verwenden', onclick: () => { onPick(id); draw(); } },
+            h('img', { src: `/icons/${id}.png`, alt: '' }),
+            h('span', { class: 'own-del', title: 'Aus „Eigene“ entfernen', onclick: async (e) => {
+              e.stopPropagation();
+              try { await api('DELETE', '/api/me/icons/' + id); list = list.filter((x) => x !== id); draw(); } catch (ex) { toast(ex.message, true); }
+            } }, '×'));
+          grid.append(b);
+        });
+        out.append(grid, h('p', { class: 'hint' }, 'Bilder aus „Datei / URL“ oder per Strg+V landen automatisch hier. × entfernt nur den Eintrag in dieser Liste.'));
+      };
+      draw();
+    })();
+    return out;
+  }
+
   /** Icon-Auswahl für Seiten und Gruppen: Emoji, Icon-Bibliothek, Datei/Bild-URL oder Einfügen (Strg+V). Schreibt d.icon / d.emoji. */
   function iconPicker(d) {
     let pending = null; // data-URL eines neu gewählten Bildes
+    let pendingOwn = false; // aus Datei/Zwischenablage → unter „Eigene“ merken
+    let ownId = null; // aus „Eigene“ gewählt
     let mode = d.icon ? 'lib' : d.emoji ? 'emoji' : 'none';
     const preview = h('span', { class: 'gicon-preview' });
     const drawPreview = () => {
       clear(preview);
       if (mode === 'none') preview.append(h('span', { class: 'hint' }, 'kein Icon'));
       else if (mode === 'emoji') preview.append(d.emoji ? h('span', { class: 'gemoji' }, d.emoji) : h('span', { class: 'hint' }, '–'));
+      else if (mode === 'own' && ownId) preview.append(h('img', { class: 'gicon', src: `/icons/${ownId}.png`, alt: '' }));
       else if (pending || d.icon) preview.append(h('img', { class: 'gicon', src: pending || `/icons/${d.icon}.png`, alt: '' }));
       else preview.append(h('span', { class: 'hint' }, 'noch nichts gewählt'));
     };
-    const choose = async (src) => {
-      try { pending = (await processImage(src, 64)).dataUrl; drawPreview(); } catch (e) { toast(e.message, true); }
+    const choose = async (src, own = false) => {
+      try { pending = (await processImage(src, 64)).dataUrl; pendingOwn = own; drawPreview(); } catch (e) { toast(e.message, true); }
     };
     const body = h('div', { class: 'gicon-body' });
     const draw = () => {
@@ -1767,6 +1917,8 @@
         body.append(h('div', { class: 'row', style: { marginBottom: '8px' } },
           seg([['dashboard', 'Dashboard Icons'], ['selfhst', 'selfh.st'], ['simpleicons', 'Simple Icons']], source, (v) => { source = v; run(); }), h('div', { class: 'grow' }, q)), out);
         setTimeout(() => q.focus(), 30);
+      } else if (mode === 'own') {
+        body.append(ownIconGrid((id) => { ownId = id; drawPreview(); }, () => ownId));
       } else if (mode === 'file') {
         const fi = h('input', { type: 'file', accept: 'image/*,.ico,.svg', hidden: true });
         const iu = h('input', { type: 'text', placeholder: 'oder Bild-URL: https://…/logo.png' });
@@ -1775,11 +1927,11 @@
           if (!f) return;
           if (f.size > 10 * 1024 * 1024) { toast('Datei ist zu groß (max. 10 MB).', true); return; }
           const u = URL.createObjectURL(f);
-          choose(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+          choose(u, true).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
         });
         body.append(h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn', onclick: () => fi.click() }, ic('image'), 'Datei wählen'), fi,
-          h('div', { class: 'grow' }, iu), h('button', { type: 'button', class: 'btn', onclick: () => { if (iu.value.trim()) choose(proxied(iu.value.trim())); } }, 'Übernehmen')),
+          h('div', { class: 'grow' }, iu), h('button', { type: 'button', class: 'btn', onclick: () => { if (iu.value.trim()) choose(proxied(iu.value.trim()), true); } }, 'Übernehmen')),
           h('p', { class: 'hint', style: { margin: '6px 0 0' } }, 'Tipp: Ein kopiertes Bild lässt sich jederzeit mit Strg+V einfügen.'));
       }
     };
@@ -1791,12 +1943,12 @@
       e.preventDefault();
       const u = URL.createObjectURL(item.getAsFile());
       if (mode !== 'file') { mode = 'file'; drawModes(); draw(); }
-      choose(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+      choose(u, true).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
     };
     document.addEventListener('paste', onPaste);
     const modesWrap = h('span');
     const drawModes = () => {
-      clear(modesWrap).append(seg([['none', 'Keins'], ['emoji', 'Emoji'], ['lib', 'Bibliothek'], ['file', 'Datei / URL']], mode, (v) => { mode = v; draw(); drawPreview(); }));
+      clear(modesWrap).append(seg([['none', 'Keins'], ['emoji', 'Emoji'], ['lib', 'Bibliothek'], ...(settings().iconLib !== false ? [['own', 'Eigene']] : []), ['file', 'Datei / URL']], mode, (v) => { mode = v; draw(); drawPreview(); }));
     };
     drawModes(); draw(); drawPreview();
     const picker = h('div', { class: 'gicon-picker' }, h('div', { class: 'row' }, modesWrap, preview), body);
@@ -1806,7 +1958,8 @@
         if (mode === 'none') { d.icon = ''; d.emoji = ''; return; }
         if (mode === 'emoji') { d.icon = ''; return; }
         d.emoji = '';
-        if (pending) d.icon = await uploadIcon(pending);
+        if (mode === 'own' && ownId) { d.icon = ownId; return; }
+        if (pending) d.icon = await uploadIcon(pending, pendingOwn);
       },
     };
   }
@@ -1903,7 +2056,7 @@
     async function pick(src, opts = {}) {
       try {
         const p = opts.ready || await processImage(src);
-        pending = { dataUrl: p.dataUrl, tint: p.tint };
+        pending = { dataUrl: p.dataUrl, tint: p.tint, own: !!opts.own, ownId: opts.ownId || null };
         if (p.plate) d.plate = p.plate;
         iconTouched = true;
         drawPreview();
@@ -1919,6 +2072,7 @@
       url: { label: 'Bild-URL', render: renderUrlTab },
       file: { label: 'Datei', render: renderFileTab },
       letter: { label: 'Buchstabe/Emoji', render: renderLetterTab },
+      ...(settings().iconLib !== false ? { own: { label: 'Eigene', render: (el) => el.append(ownIconGrid((id) => pick(`/icons/${id}.png`, { ownId: id }), () => pending && pending.ownId)) } } : {}),
     };
     let curTab = 'site';
     const drawTabs = () => {
@@ -1979,7 +2133,7 @@
     }
     function renderUrlTab(el) {
       const iu = h('input', { type: 'text', placeholder: 'https://…/logo.png (PNG, JPG, SVG, ICO, WebP)' });
-      el.append(h('div', { class: 'row' }, h('div', { class: 'grow' }, iu), h('button', { class: 'btn', onclick: () => { if (iu.value.trim()) pick(proxied(iu.value.trim())); } }, 'Übernehmen')),
+      el.append(h('div', { class: 'row' }, h('div', { class: 'grow' }, iu), h('button', { class: 'btn', onclick: () => { if (iu.value.trim()) pick(proxied(iu.value.trim()), { own: true }); } }, 'Übernehmen')),
         h('p', { class: 'hint' }, 'Das Bild wird über den Server geladen, verkleinert und lokal gespeichert – es hängt danach nicht mehr von der Quelle ab.'));
     }
     function renderFileTab(el) {
@@ -1989,7 +2143,7 @@
         if (!file) return;
         if (file.size > 10 * 1024 * 1024) { toast('Datei ist zu groß (max. 10 MB).', true); return; }
         const u = URL.createObjectURL(file);
-        pick(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+        pick(u, { own: true }).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
       };
       fi.addEventListener('change', () => useFile(fi.files[0]));
       dz.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('over'); });
@@ -2016,7 +2170,7 @@
       if (!item) return;
       e.preventDefault();
       const u = URL.createObjectURL(item.getAsFile());
-      pick(u).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
+      pick(u, { own: true }).finally(() => setTimeout(() => URL.revokeObjectURL(u), 1000));
     }
 
     // Automatik bei URL-Eingabe
@@ -2070,7 +2224,7 @@
             if (/^(javascript|data|vbscript):/i.test(u)) { toast('Diese Adresse ist nicht erlaubt.', true); return; }
             btn.disabled = true;
             try {
-              if (pending) { d.icon = await uploadIcon(pending.dataUrl); d.tint = pending.tint; }
+              if (pending) { d.icon = pending.ownId || await uploadIcon(pending.dataUrl, pending.own); d.tint = pending.tint; }
               const vals = {
                 ...d, url: u, title: title.value.trim() || hostWord(u) || u, desc: desc.value.trim(),
                 popupW: parseInt(popW.value, 10) || 1200, popupH: parseInt(popH.value, 10) || 800,
@@ -2214,6 +2368,8 @@
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.groupDivider, onchange: (e) => look({ groupDivider: e.target.checked }) }), 'Trennlinie zwischen Titel und Links'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.groupDesc !== false, onchange: (e) => { look({ groupDesc: e.target.checked }); renderBoard(); } }), 'Beschreibung der Gruppen unter dem Titel anzeigen'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.linkHover !== false, onchange: (e) => look({ linkHover: e.target.checked }) }), 'Links beim Überfahren mit der Maus hervorheben'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.iconLib !== false, onchange: (e) => setSetting({ iconLib: e.target.checked }) }),
+        'Eigene Icons (aus Datei, Bild-URL oder Strg+V) unter „Eigene“ zur Wiederverwendung sammeln'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.minimalUi, onchange: (e) => { look({ minimalUi: e.target.checked }); renderBoard(); } }),
         'Minimal-Ansicht: Bearbeiten-Knöpfe, Einklapp-Pfeile und Anzahl ausblenden'),
       h('div', { class: 'hint' }, 'In der Minimal-Ansicht startet Taste E (oder Rechtsklick auf einen Link → Bearbeiten) das Bearbeiten; dann ist alles wieder sichtbar.'));
@@ -2425,6 +2581,12 @@
     draw();
     el.append(sec);
     const providers = (S.status && S.status.oidc) || [];
+    if (!providers.length) {
+      el.append(h('div', { class: 'section' }, h('h4', null, 'Anmeldung über andere Konten (OAuth)'),
+        h('p', { class: 'hint', style: { margin: 0 } }, S.user.role === 'admin'
+          ? 'Noch kein Anbieter eingerichtet. Google, Microsoft oder Authelia richtest du unter Einstellungen → Verwaltung ein; danach kannst du dein Konto hier verknüpfen.'
+          : 'Noch kein Anbieter eingerichtet – das übernimmt ein Administrator.')));
+    }
     if (providers.length) {
       const box = h('div', { class: 'section' });
       const drawOidc = () => {
@@ -2536,7 +2698,11 @@
         h('p', { class: 'hint', style: { marginTop: 0 } }, 'Seite oder Link speichern, Schlagwörter vergeben, optional archivieren. Neue Links landen in „Unsortiert“.'),
         h('div', { class: 'sub' }, h('h5', null, 'Firefox – Desktop und Android'), ffBox),
         h('div', { class: 'sub' }, h('h5', null, 'Chrome / Edge'),
-          h('p', { class: 'hint', style: { marginTop: 0 } }, h('a', { href: '/linkdash-extension.zip', download: 'linkdash-extension.zip' }, 'ZIP herunterladen'), ', entpacken → chrome://extensions bzw. edge://extensions → „Entwicklermodus“ an → „Entpackte Erweiterung laden“ → Ordner wählen.'))),
+          h('p', { class: 'hint', style: { marginTop: 0 } }, h('a', { href: '/linkdash-extension.zip', download: 'linkdash-extension.zip' }, 'ZIP herunterladen'), ', entpacken → chrome://extensions bzw. edge://extensions → „Entwicklermodus“ an → „Entpackte Erweiterung laden“ → Ordner wählen.')),
+        h('div', { class: 'sub' }, h('h5', null, 'Windows-Begleit-App'),
+          h('p', { class: 'hint', style: { marginTop: 0 } }, 'Symbol im Infobereich: Popout mit deinen Links (unten rechts oder mittig), Tastenkürzel (Standard Strg+Alt+L), Start mit Windows. Links öffnen im Standardbrowser oder in Firefox. ',
+            h('a', { href: 'https://github.com/hyper22022/linkdash/releases/latest', target: '_blank', rel: 'noopener' }, 'LinkDashCompanion-…-win-x64.exe herunterladen'),
+            ' (Releases auf GitHub), starten, Server-Adresse ', h('code', null, origin), ' eintragen und im Popout anmelden – „Angemeldet bleiben“ ankreuzen.'))),
       h('div', { class: 'section' }, h('h4', null, '2. Erweiterung verbinden'),
         h('p', { class: 'hint', style: { marginTop: 0 } }, 'Nach der Installation öffnet sich die Einrichtung der Erweiterung (sonst: Erweiterungen → LinkDash → Einstellungen). Dort Server-Adresse und Kopplungscode eingeben.'),
         h('div', { class: 'row' }, h('span', null, 'Server-Adresse:'), h('div', { class: 'secret grow' }, origin), copyBtn(origin)),
@@ -2660,7 +2826,9 @@
   function tabAdmin(el) {
     const cfgBox = h('div', { class: 'section' });
     const usersBox = h('div', { class: 'section' });
-    el.append(cfgBox, usersBox);
+    const oidcBox = h('div', { class: 'section' });
+    el.append(cfgBox, oidcBox, usersBox);
+    drawOidcAdmin(oidcBox);
     const drawCfg = () => {
       clear(cfgBox);
       const t = h('input', { type: 'text', value: S.config.appTitle, maxlength: 40 });
@@ -2694,6 +2862,75 @@
     };
     drawCfg();
     drawUsers();
+  }
+
+  // Verwaltung: Anmeldung über Google, Microsoft, Authelia (gilt für die ganze Instanz)
+  async function drawOidcAdmin(box) {
+    clear(box).append(h('h4', null, 'Anmeldung über OAuth (Google, Microsoft, Authelia)'));
+    let v;
+    try { v = await api('GET', '/api/admin/oidc'); } catch (e) { box.append(h('p', { class: 'err' }, e.message)); return; }
+    if (!v.publicUrl) box.append(h('p', { class: 'err' }, 'PUBLIC_URL ist nicht gesetzt – sie wird als Rücksprungadresse benötigt. Bitte in der .env eintragen und den Container neu starten.'));
+    box.append(h('p', { class: 'hint', style: { marginTop: 0 } }, 'Gilt für alle Benutzer dieser Instanz. Jeder Benutzer verknüpft sein Konto danach selbst unter Einstellungen → Sicherheit. Werte aus Umgebungsvariablen (.env) haben Vorrang und sind hier nur lesbar. Secrets werden verschlüsselt gespeichert.'));
+    const form = {};
+    const LABEL = { google: 'Google', microsoft: 'Microsoft', authelia: 'Authelia / OpenID Connect' };
+    for (const id of ['google', 'microsoft', 'authelia']) {
+      const p = v.providers[id];
+      const ro = p.source === 'env';
+      const f = form[id] = {
+        enabled: h('input', { type: 'checkbox', checked: p.enabled, disabled: ro }),
+        clientId: h('input', { type: 'text', value: p.clientId, disabled: ro, autocomplete: 'off', spellcheck: 'false' }),
+        clientSecret: h('input', { type: 'password', value: '', disabled: ro, autocomplete: 'new-password', placeholder: p.hasSecret ? '•••••• gespeichert – leer lassen zum Behalten' : '' }),
+      };
+      if (id === 'microsoft') f.tenant = h('input', { type: 'text', value: p.tenant, disabled: ro, placeholder: 'common' });
+      if (id === 'authelia') {
+        f.issuer = h('input', { type: 'text', value: p.issuer, disabled: ro, placeholder: 'https://auth.example.com', spellcheck: 'false' });
+        f.name = h('input', { type: 'text', value: p.name, disabled: ro, maxlength: 40 });
+      }
+      const result = h('span', { class: 'hint' });
+      const copy = (t) => navigator.clipboard.writeText(t).then(() => toast('Kopiert'));
+      box.append(h('div', { class: 'oidc-admin' },
+        h('div', { class: 'row' },
+          h('label', { class: 'check grow', style: { margin: 0 } }, f.enabled, h('span', { class: 'oidc-mark ' + id }, PROVIDER_MARK[id]), h('b', null, LABEL[id])),
+          ro ? h('span', { class: 'badge' }, 'aus .env') : null,
+          p.active ? h('span', { class: 'badge ok' }, 'aktiv') : h('span', { class: 'badge' }, 'inaktiv')),
+        h('div', { class: 'oidc-fields' },
+          id === 'authelia' ? field('Adresse (Issuer)', f.issuer) : null,
+          id === 'authelia' ? field('Name auf dem Knopf', f.name) : null,
+          field('Client-ID', f.clientId), field('Client-Secret', f.clientSecret),
+          id === 'microsoft' ? field('Mandant', f.tenant, 'common = private und Firmenkonten · consumers = nur private · organizations = nur Firmen · oder Mandanten-ID') : null),
+        p.redirectUri ? h('div', { class: 'hint' }, 'Redirect URI beim Anbieter eintragen: ', h('code', null, p.redirectUri), ' ',
+          h('button', { type: 'button', class: 'btn small ghost', onclick: () => copy(p.redirectUri) }, ic('copy'), 'Kopieren')) : null,
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn small', onclick: async () => {
+          result.textContent = 'Prüfe …';
+          try { const r = await api('POST', '/api/admin/oidc/test', { provider: id }); result.textContent = r.ok ? `✓ Verbindung in Ordnung (${r.issuer})` : '✗ ' + r.error; } catch (e) { result.textContent = '✗ ' + e.message; }
+        } }, 'Verbindung testen'), result)));
+    }
+    const auto = h('input', { type: 'checkbox', checked: v.autoCreate, disabled: v.locked.autoCreate });
+    const req2 = h('input', { type: 'checkbox', checked: v.require2fa, disabled: v.locked.require2fa });
+    const allowed = h('input', { type: 'text', value: v.allowedEmails, disabled: v.locked.allowedEmails, placeholder: 'ich@example.com, @meine-firma.de' });
+    const err = h('div', { class: 'err' });
+    box.append(
+      h('label', { class: 'check' }, req2, 'Bei aktiver 2FA den Code auch nach der OAuth-Anmeldung abfragen (empfohlen)'),
+      h('label', { class: 'check' }, auto, 'Unbekannte Konten automatisch anlegen (nur mit vom Anbieter bestätigter E-Mail)'),
+      field('Erlaubte E-Mail-Adressen/Domains für neue Konten', allowed, 'Leer = alle bestätigten Adressen. Gilt nur für das automatische Anlegen.'),
+      err,
+      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: async () => {
+        err.textContent = '';
+        const providers = {};
+        for (const [id, f] of Object.entries(form)) {
+          if (v.providers[id].source === 'env') continue;
+          providers[id] = { enabled: f.enabled.checked, clientId: f.clientId.value };
+          if (f.clientSecret.value) providers[id].clientSecret = f.clientSecret.value;
+          if (f.tenant) providers[id].tenant = f.tenant.value;
+          if (f.issuer) { providers[id].issuer = f.issuer.value; providers[id].name = f.name.value; }
+        }
+        try {
+          await api('PUT', '/api/admin/oidc', { providers, autoCreate: auto.checked, require2fa: req2.checked, allowedEmails: allowed.value });
+          S.status = await api('GET', '/api/status');
+          toast('OAuth-Einstellungen gespeichert');
+          drawOidcAdmin(box);
+        } catch (e) { err.textContent = e.message; }
+      } }, 'Speichern')));
   }
 
   function userDialog(u, refresh) {

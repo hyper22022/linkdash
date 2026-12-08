@@ -11,7 +11,7 @@ LinkDash ist ein selbst gehostetes Dashboard für Links und Lesezeichen: Seiten 
 ## Funktionen
 
 - **Seiten, Unterseiten und Gruppen:** Leiste links oder oben, Unterseiten (z. B. Gaming › Diablo 4), Symbole als Emoji, Icon oder eigenes Bild; Kacheln, kompakte Liste, Liste mit Beschreibung oder nur Icons; Breite automatisch nach Inhalt oder per Ziehen; Sortierung manuell, A–Z, Z–A oder „Neueste zuerst“.
-- **Links verwalten:** Drag & Drop zwischen Gruppen und Seiten (kurz über einer Seite halten öffnet sie), Rechtsklick-Menü, Löschen mit „Rückgängig“, Schlagwörter, Suche (`/`, `#schlagwort`).
+- **Links verwalten:** Drag & Drop zwischen Gruppen und Seiten (kurz über einer Seite halten öffnet sie), ganze Gruppen auf andere Seiten und Unterseiten ziehen, Rechtsklick-Menü, Löschen mit „Rückgängig“, Schlagwörter, Suche (`/`, `#schlagwort`).
 - **Öffnen:** neuer Tab, gleicher Tab, Popup-Fenster oder Overlay. Seiten, die keine Einbettung erlauben, werden erkannt und automatisch anders geöffnet.
 - **Icons:** automatisch per Name aus *Dashboard Icons*, *selfh.st* und *Simple Icons* (über jsDelivr), sonst das Website-Icon; außerdem Datei, Bild-URL, Buchstabe oder Emoji. Alles wird verkleinert und lokal gespeichert.
 - **Erreichbarkeit:** grüner, gelber oder roter Punkt hinter dem Namen (Prüfung durch den Server).
@@ -33,7 +33,7 @@ docker compose logs linkdash     # zeigt den Einrichtungscode
 
 Danach die Seite über den Reverse-Proxy öffnen (lokal: <http://127.0.0.1:3210>), den **Einrichtungscode** aus dem Log eingeben und das Admin-Konto anlegen. Ohne diesen Code kann niemand die Erstinstallation übernehmen.
 
-Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.7.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
+Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.8.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
 
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 
@@ -65,7 +65,7 @@ Alle Einstellungen per Umgebungsvariable (`.env`), vollständige Liste mit Erkl�
 Optional zusätzlich zum Passwort. Voraussetzung: `PUBLIC_URL` ist gesetzt.
 
 1. Beim Anbieter eine Anwendung anlegen und als **Redirect URI** `https://dash.example.com/auth/oidc/<anbieter>/callback` eintragen (`google`, `microsoft` oder `authelia`).
-2. Client-ID und -Secret in die `.env` schreiben (Variablen `OIDC_…`, siehe [`.env.example`](.env.example)) und den Container neu starten.
+2. Client-ID und -Secret als Administrator unter *Einstellungen → Verwaltung → Anmeldung über OAuth* eintragen und speichern – oder alternativ in der `.env` (Variablen `OIDC_…`, siehe [`.env.example`](.env.example); diese haben Vorrang).
 3. In LinkDash unter *Einstellungen → Sicherheit* das Konto **verknüpfen**. Danach erscheint auf der Anmeldeseite „Mit … anmelden“.
 
 Beispiel für **Authelia** (`configuration.yml`):
@@ -99,6 +99,16 @@ In LinkDash unter **Einstellungen → Browser-Erweiterung**:
 
   Die signierte Datei landet in `/data/extension-signed/` und wird in LinkDash zum Installieren angeboten – am PC per Klick, am Handy per QR-Code (Firefox für Android: *Einstellungen → Über Firefox → 5× auf das Logo tippen → „Erweiterung aus Datei installieren“*).
 - **Verbinden:** In der Erweiterung Server-Adresse und einen in LinkDash erzeugten **Kopplungscode** eingeben. Jedes Gerät erhält einen eigenen Zugang, der sich in LinkDash widerrufen lässt.
+
+## Windows-Begleit-App
+
+Kleines Programm für den Infobereich (Taskleiste): Klick aufs Symbol oder **Strg+Alt+L** öffnet ein Popout mit deinem LinkDash – unten rechts oder in der Bildschirmmitte. Die Größe lässt sich am Rand mit der Maus ziehen und wird gemerkt. Ein Klick auf einen Link öffnet ihn im **Standardbrowser oder in Firefox**; danach schließt sich das Popout oder bleibt offen (einstellbar). Optional **Start mit Windows**.
+
+1. `LinkDashCompanion-<version>-win-x64.exe` aus den [Releases](https://github.com/hyper22022/linkdash/releases/latest) herunterladen (eine Datei, keine Installation; benötigt die Edge WebView2 Runtime, unter Windows 10/11 vorhanden).
+2. Starten, Server-Adresse eintragen, im Popout anmelden und „Angemeldet bleiben“ ankreuzen.
+3. Rechtsklick aufs Symbol → *Einstellungen*: Tastenkürzel, Position, Größe, Verhalten nach dem Öffnen, Browser, Autostart.
+
+Die Anmeldung über Google ist im Popout nicht möglich (Google sperrt eingebettete Browser) – dort Passwort oder Authelia/Microsoft verwenden. Quellcode: `companion/` (C#/.NET 8, WinForms + WebView2), gebaut von GitHub Actions.
 
 ## Betrieb
 

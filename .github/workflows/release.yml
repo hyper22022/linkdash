@@ -68,3 +68,25 @@ jobs:
           fi
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[?"v {f=1; next} /^## / && f {exit} f' CHANGELOG.md)
           gh release create "$GITHUB_REF_NAME" --title "LinkDash $GITHUB_REF_NAME" --notes "${notes:-Siehe CHANGELOG.md}"
+
+  companion:
+    runs-on: windows-latest
+    needs: github-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Windows-Begleit-App als einzelne EXE bauen (ohne .NET-Installation lauffähig)
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          dotnet publish companion/LinkDash.Companion.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -p:Version=$v -o out
+          Copy-Item out/LinkDashCompanion.exe "LinkDashCompanion-$v-win-x64.exe"
+      - name: An das GitHub-Release anhängen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" (Get-ChildItem LinkDashCompanion-*.exe).FullName --clobber

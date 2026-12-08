@@ -7,6 +7,15 @@ module.exports = function adminRoutes(app) {
   const opts = { auth: 'admin' };
   const audit = (c, action, fields) => log.info('admin.' + action, { admin: c.user.username, ip: sessions.clientIp(c.req), ...fields });
 
+  // Anmeldung über OAuth/OIDC (Umgebungsvariablen haben Vorrang)
+  route('GET', '/api/admin/oidc', opts, () => app.oidc.adminView());
+  route('PUT', '/api/admin/oidc', opts, (c) => {
+    const r = app.oidc.adminSave(c.body || {}, fail);
+    audit(c, 'oidc_changed', { providers: Object.entries(r.providers).filter(([, v]) => v.active).map(([k]) => k).join(',') });
+    return r;
+  });
+  route('POST', '/api/admin/oidc/test', opts, (c) => app.oidc.adminTest(model.str(c.body.provider, 20)));
+
   route('GET', '/api/admin/users', opts, () => db().users.map((u) => ({
     ...model.publicUser(u), boards: db().boards.filter((b) => b.ownerId === u.id && b.kind !== 'inbox').length,
   })));

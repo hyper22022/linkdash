@@ -6,3 +6,6 @@ dist/
 *.xpi
 .DS_Store
 Thumbs.db
+companion/bin/
+companion/obj/
+companion/out/

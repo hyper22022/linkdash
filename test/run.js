@@ -70,6 +70,7 @@ const mock = http.createServer((req, res) => {
 });
 
 /** Kompletter Anmelde-Durchlauf über den Mock-Anbieter. Gibt die Rücksprungadresse von LinkDash zurück. */
+const dora2 = () => { const c = new Client(); return { put: async (u, b) => { await c.post('/api/login', { username: 'dora', password: 'Gruene-Wiese-99x' }); return c.put(u, b); } }; };
 async function oidcFlow(client, { sub, email = '', startPath = '/auth/oidc/authelia/start', tamper = false, claims, badState = false }) {
   const r1 = await fetch(BASE + startPath, { redirect: 'manual', headers: client.cookie ? { Cookie: client.cookie } : {} });
   const loc = r1.headers.get('location');
@@ -254,6 +255,27 @@ async function step(name, fn) {
       assert.strictEqual(s2.data.groups[0].perRow, 1);
       // zurück, damit spätere Tests gleich bleiben
       await bob.post('/api/move-link', { fromBoard: bobBoard.id, toBoard: board.id, linkId: 'lnk1', toGroup: 'grp1', toIndex: 0 });
+    });
+    await step('Gruppe zwischen Seiten verschieben (inkl. Position, Rechte, zurück)', async () => {
+      // bob legt eine Gruppe auf seiner Seite an und schiebt sie auf die geteilte Seite (an Position 0)
+      const own = (await bob.get('/api/boards')).data.find((x) => x.id === bobBoard.id);
+      own.groups.push({ id: 'mvgrp01', title: 'Wandert', links: [{ id: 'mvlnk01', title: 'W', url: 'https://w.example' }] });
+      await bob.put('/api/boards/' + bobBoard.id, { groups: own.groups });
+      const r = await bob.post('/api/move-group', { fromBoard: bobBoard.id, toBoard: board.id, groupId: 'mvgrp01', toIndex: 0 });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+      assert.strictEqual(r.data.to.groups[0].title, 'Wandert');
+      assert.strictEqual(r.data.to.groups[0].links[0].id, 'mvlnk01');
+      assert.ok(!r.data.from.groups.some((g) => g.id === 'mvgrp01'));
+      // gleiche Seite, unbekannte Gruppe und fremde Seite ohne Schreibrecht werden abgelehnt
+      assert.strictEqual((await bob.post('/api/move-group', { fromBoard: board.id, toBoard: board.id, groupId: 'mvgrp01' })).status, 400);
+      assert.strictEqual((await bob.post('/api/move-group', { fromBoard: board.id, toBoard: bobBoard.id, groupId: 'gibtsnicht' })).status, 404);
+      const priv = (await admin.post('/api/boards', { name: 'Privat-Ziel' })).data;
+      assert.strictEqual((await bob.post('/api/move-group', { fromBoard: board.id, toBoard: priv.id, groupId: 'mvgrp01' })).status, 404);
+      await admin.del('/api/boards/' + priv.id);
+      // zurück ans Ende von bobs Seite
+      const back = await bob.post('/api/move-group', { fromBoard: board.id, toBoard: bobBoard.id, groupId: 'mvgrp01' });
+      assert.strictEqual(back.status, 200);
+      assert.strictEqual(back.data.to.groups[back.data.to.groups.length - 1].title, 'Wandert');
     });
     await step('2FA einrichten: falscher Code abgelehnt, richtiger aktiviert', async () => {
       const b = await admin.post('/api/me/2fa/begin');
@@ -563,6 +585,38 @@ async function step(name, fn) {
       // trennen
       assert.strictEqual((await dora.del('/api/me/oidc/authelia')).status, 200);
       assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora' }), '/?login_error=not_linked');
+    });
+    await step('OAuth-Einstellungen in der Verwaltung (Secret verschlüsselt, Umgebung hat Vorrang)', async () => {
+      const v = (await admin.get('/api/admin/oidc')).data;
+      assert.strictEqual(v.providers.authelia.source, 'env');
+      assert.ok(!JSON.stringify(v).includes('mock-secret'));
+      const bad = await admin.put('/api/admin/oidc', { providers: { google: { enabled: true, clientId: 'g-id' } } });
+      assert.strictEqual(bad.status, 400); // Secret fehlt
+      const r = await admin.put('/api/admin/oidc', { providers: { google: { enabled: true, clientId: 'g-id', clientSecret: 'super-geheim-google-123' }, authelia: { clientId: 'ueberschrieben' } }, autoCreate: false });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.data.providers.google.active, true);
+      assert.strictEqual(r.data.providers.google.hasSecret, true);
+      assert.strictEqual(r.data.providers.authelia.clientId, 'linkdash'); // Umgebung bleibt maßgeblich
+      assert.ok(!JSON.stringify(r.data).includes('super-geheim'));
+      const st = (await new Client().get('/api/status')).data;
+      assert.deepStrictEqual(st.oidc.map((x) => x.id), ['google', 'authelia']);
+      await new Promise((res) => setTimeout(res, 400));
+      assert.ok(!fs.readFileSync(path.join(DATA, 'db.json'), 'utf8').includes('super-geheim-google'));
+      // Secret bleibt beim Speichern ohne neues Secret erhalten, Deaktivieren entfernt den Knopf
+      const r2 = await admin.put('/api/admin/oidc', { providers: { google: { enabled: false } } });
+      assert.strictEqual(r2.data.providers.google.hasSecret, true);
+      assert.deepStrictEqual((await new Client().get('/api/status')).data.oidc.map((x) => x.id), ['authelia']);
+      assert.strictEqual((await dora2().put('/api/admin/oidc', {})).status, 403);
+    });
+    await step('Eigene Icons: nur ausdrücklich gemerkte erscheinen, Entfernen möglich', async () => {
+      const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+      const a = (await admin.post('/api/icons', { dataUrl: png, keep: true })).data.id;
+      const b = (await admin.post('/api/icons', { dataUrl: png })).data.id;
+      let list = (await admin.get('/api/me/icons')).data.icons;
+      assert.ok(list.includes(a) && !list.includes(b));
+      assert.strictEqual((await admin.del('/api/me/icons/' + a)).status, 200);
+      list = (await admin.get('/api/me/icons')).data.icons;
+      assert.ok(!list.includes(a));
     });
     await step('Unterseiten: eine Ebene, Löschen der Hauptseite löst sie', async () => {
       const top = (await admin.post('/api/boards', { name: 'Gaming' })).data;

@@ -53,7 +53,7 @@ app.createUser = async ({ username, password, role, displayName }) => {
 for (const u of db().users) { u.tokens ||= []; u.recovery ||= []; u.settings = model.cleanSettings(null, u.settings); }
 mfa.migrate(db().users);
 
-app.oidc = require('./lib/oidc')({ cfg, env: process.env, store, model, sessions, limiter: app.limiter, log, createUser: app.createUser });
+app.oidc = require('./lib/oidc')({ cfg, env: process.env, store, model, sessions, limiter: app.limiter, log, createUser: app.createUser, sec });
 
 for (const name of ['auth', 'account', 'boards', 'media', 'archive', 'ext', 'admin']) require(`./routes/${name}`)(app);
 

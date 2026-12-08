@@ -2,6 +2,18 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.8.0] – 2026-12-08
+
+### Neu
+- **OAuth-Anbieter in der Verwaltung einrichten** (*Einstellungen → Verwaltung*): Google, Microsoft und Authelia/OIDC mit Client-ID, Client-Secret (verschlüsselt gespeichert), Mandant bzw. Adresse, Anzeige der Redirect URI zum Kopieren und „Verbindung testen“. Werte aus der `.env` haben weiterhin Vorrang.
+- **Windows-Begleit-App** (`LinkDashCompanion-…-win-x64.exe` im Release): Symbol im Infobereich, Popout mit LinkDash unten rechts oder mittig, globales Tastenkürzel (Standard Strg+Alt+L), Links öffnen im Standardbrowser oder in Firefox, Popout danach schließen oder offen lassen, Größe am Rand mit der Maus ziehen (wird gemerkt), Start mit Windows.
+- **Gruppen zwischen Seiten verschieben**: Im Bearbeiten-Modus eine Gruppe am Titel auf eine Seite oder Unterseite in der Leiste ziehen (kurz halten öffnet die Seite, dann an die gewünschte Stelle ablegen; Leiste oben: Halten öffnet das Unterseiten-Menü). Alternativ *Gruppe bearbeiten → Verschieben …* (z. B. am Handy).
+- **Eigene Icons**: Bilder aus Datei, Bild-URL oder Strg+V werden unter „Eigene“ gesammelt und lassen sich für Seiten, Gruppen und Links wiederverwenden (abschaltbar unter *Darstellung*).
+
+### Geändert
+- Automatische Gruppenbreite exakt nach Inhalt statt auf ganze Rasterspalten aufgerundet – Gruppen liegen dichter nebeneinander, weniger leerer Platz.
+- Der Farbpunkt vor dem Gruppentitel erscheint nur noch, wenn eine Farbe gewählt ist (kein grauer Punkt mehr).
+
 ## [1.7.0] – 2026-12-08
 
 ### Neu
@@ -102,6 +114,7 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.8.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.8.0
 [1.7.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.7.0
 [1.6.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.6.0
 [1.5.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.5.0

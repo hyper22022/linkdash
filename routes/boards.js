@@ -109,6 +109,25 @@ module.exports = function boardRoutes(app) {
     return { from: model.boardForUser(c.user, from), to: model.boardForUser(c.user, to) };
   });
 
+  // Gruppe samt Links auf eine andere Seite (oder Unterseite) verschieben – serverseitig in einem Schritt
+  route('POST', '/api/move-group', (c) => {
+    const from = getBoard(c, model.str(c.body.fromBoard, 40));
+    const to = getBoard(c, model.str(c.body.toBoard, 40));
+    if (!model.canEdit(c.user, from) || !model.canEdit(c.user, to)) fail(403, 'Keine Berechtigung.');
+    if (from === to) fail(400, 'Die Gruppe ist bereits auf dieser Seite.');
+    const i = from.groups.findIndex((g) => g.id === c.body.groupId);
+    if (i < 0) fail(404, 'Gruppe nicht gefunden.');
+    if (to.groups.length >= 200) fail(400, 'Die Zielseite hat bereits die maximale Anzahl an Gruppen.');
+    const [g] = from.groups.splice(i, 1);
+    const idx = Number.isInteger(c.body.toIndex) ? Math.max(0, Math.min(c.body.toIndex, to.groups.length)) : to.groups.length;
+    to.groups.splice(idx, 0, g);
+    model.uniqueIds(to); // Gruppen-ID auf der Zielseite eindeutig halten
+    touch(from);
+    touch(to);
+    store.save();
+    return { from: model.boardForUser(c.user, from), to: model.boardForUser(c.user, to), groupId: g.id };
+  });
+
   // ---------------------------------------------------------------- Export / Import
   route('GET', '/api/export', (c) => {
     const boards = db().boards.filter((b) => b.ownerId === c.user.id);

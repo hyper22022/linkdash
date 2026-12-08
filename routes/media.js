@@ -82,6 +82,7 @@ module.exports = function mediaRoutes(app) {
   // Nicht mehr verwendete Icons nach 24 h löschen (frische Uploads bleiben verschont)
   function iconGc() {
     const used = new Set();
+    for (const u of app.db().users) for (const id of u.iconLib || []) used.add(id); // „Eigene Icons“
     for (const b of app.db().boards) {
       if (b.icon) used.add(b.icon);
       for (const g of b.groups) {
@@ -101,7 +102,24 @@ module.exports = function mediaRoutes(app) {
     const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(c.body.dataUrl || ''));
     if (!m) fail(400, 'Erwarte PNG als data-URL.');
     limit(c, 'icon', 300);
-    return { id: app.saveIconPng(Buffer.from(m[1], 'base64')) };
+    const id = app.saveIconPng(Buffer.from(m[1], 'base64'));
+    // selbst hochgeladene/eingefügte Bilder für die Auswahl „Eigene“ merken
+    if (c.body.keep === true && c.user.settings.iconLib !== false) {
+      c.user.iconLib = [id, ...(c.user.iconLib || []).filter((x) => x !== id)].slice(0, 200);
+      app.store.save();
+    }
+    return { id };
+  });
+
+  const ICON_ID = /^[A-Za-z0-9_-]{8,40}$/;
+  route('GET', '/api/me/icons', (c) => {
+    const list = (c.user.iconLib || []).filter((id) => ICON_ID.test(id) && fs.existsSync(path.join(store.iconDir, id + '.png')));
+    return { icons: list };
+  });
+  route('DELETE', '/api/me/icons/:id', (c) => {
+    c.user.iconLib = (c.user.iconLib || []).filter((x) => x !== c.params.id);
+    app.store.save();
+    return { ok: true };
   });
 
   // Bild-Proxy, damit Icons im Browser skaliert werden können (ohne CORS-Probleme)
