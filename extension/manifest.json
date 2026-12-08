@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LinkDash",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Seiten und Links in LinkDash speichern – optional mit Archivkopie.",
   "icons": {
     "16": "icons/icon16.png",
