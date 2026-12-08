@@ -53,6 +53,8 @@ app.createUser = async ({ username, password, role, displayName }) => {
 for (const u of db().users) { u.tokens ||= []; u.recovery ||= []; u.settings = model.cleanSettings(null, u.settings); }
 mfa.migrate(db().users);
 
+app.oidc = require('./lib/oidc')({ cfg, env: process.env, store, model, sessions, limiter: app.limiter, log, createUser: app.createUser });
+
 for (const name of ['auth', 'account', 'boards', 'media', 'archive', 'ext', 'admin']) require(`./routes/${name}`)(app);
 
 // ---------------------------------------------------------------- HTTP
@@ -118,6 +120,7 @@ async function handle(req, res) {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(body), 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : body);
     }
+    if (p.startsWith('/auth/oidc/')) return app.oidc.handle(req, res, url); // Anmeldung über Google/Microsoft/Authelia
     if (p === '/linkdash-firefox.xpi' || p === '/linkdash-extension.zip' || p === '/linkdash-extension-firefox.zip') return app.serveExtensionFile(req, res, p);
     return statics.serve(req, res, p, url.search);
   }

@@ -16,6 +16,13 @@ Unterstützt wird jeweils die neueste Version.
 - Neue Sitzung nach jeder Anmeldung; andere Sitzungen enden bei Passwortänderung, beim Ein- oder Ausschalten von 2FA und bei Admin-Eingriffen.
 - Erstinstallation nur mit Einrichtungscode aus dem Server-Log.
 
+### Anmeldung über OAuth/OpenID Connect (optional)
+- Authorization Code Flow mit PKCE (S256), `state` (an ein HttpOnly-Cookie gebunden, 10 Minuten, einmalig) und `nonce`.
+- ID-Token: Signatur über die JWKS des Anbieters, Aussteller, Empfänger (`aud`/`azp`), Ablauf und `nonce` werden geprüft.
+- Zuordnung nur über Aussteller + `sub`, nie über die E-Mail-Adresse. Verknüpfen nur aus einer angemeldeten Sitzung über eine einmalige, 2 Minuten gültige Adresse (CSRF-geschützt erzeugt).
+- Automatisches Anlegen von Konten ist standardmäßig aus; wenn an, nur mit bestätigter E-Mail und optionaler Positivliste.
+- Bei aktivem TOTP wird der Code standardmäßig auch nach OAuth abgefragt.
+
 ### Zwei-Faktor-Anmeldung (TOTP, RFC 6238)
 - 160-Bit-Geheimnis, verschlüsselt mit AES-256-GCM und an das Benutzerkonto gebunden. Schlüssel aus `SECRET_KEY` (empfohlen) oder `data/secret.key`.
 - Jeder Code ist nur einmal gültig (Schutz gegen Wiederverwendung), Toleranz ±30 Sekunden.

@@ -131,6 +131,7 @@
     if (t === 'system') t = media.matches ? 'light' : (st.systemDark === 'amoled' ? 'amoled' : 'dark');
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty('--accent', st.accent);
+    applyLook();
     applyManifest();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = t === 'amoled' ? '#000000' : t === 'light' ? '#f2efe8' : '#101215';
@@ -209,7 +210,7 @@
     ctxEl = h('div', { class: 'ctx', role: 'menu' }, items.map((it) => {
       if (it === '-') return h('hr');
       if (it.note) return h('div', { class: 'note' }, it.note);
-      return h('button', { role: 'menuitem', class: [it.danger ? 'danger' : '', it.active ? 'on' : '', it.sub ? 'sub' : ''].join(' ').trim() || null, onclick: () => { closeCtx(); it.run(); } },
+      return h('button', { role: 'menuitem', class: [it.danger ? 'danger' : '', it.active ? 'on' : '', it.cls || ''].join(' ').trim() || null, onclick: () => { closeCtx(); it.run(); } },
         it.lead || (it.icon ? ic(it.icon) : null), it.label);
     }));
     document.body.append(ctxEl);
@@ -374,6 +375,22 @@
       return;
     }
     document.title = S.status.appTitle;
+    const q = new URLSearchParams(location.search);
+    if (q.has('login_error') || q.has('oidc') || q.has('mfa')) {
+      const msg = {
+        not_linked: 'Dieses Konto ist mit keinem LinkDash-Konto verknüpft. Melde dich mit Passwort an und verknüpfe es unter Einstellungen → Sicherheit.',
+        in_use: 'Dieses Konto ist bereits mit einem anderen LinkDash-Konto verknüpft.',
+        state: 'Die Anmeldung ist abgelaufen oder ungültig. Bitte erneut versuchen.',
+        link_expired: 'Der Verknüpfungslink ist abgelaufen. Bitte erneut auf „Verknüpfen“ klicken.',
+        provider: 'Die Anmeldung beim Anbieter ist fehlgeschlagen. Details stehen im Server-Log.',
+        cancelled: 'Die Anmeldung wurde abgebrochen.',
+        disabled: 'Dieses Konto ist deaktiviert.',
+        rate: 'Zu viele Versuche. Bitte später erneut versuchen.',
+      }[q.get('login_error')];
+      if (msg) setTimeout(() => toast(msg, true), 300);
+      if (q.get('oidc') === 'linked') setTimeout(() => toast('Konto verknüpft – du kannst dich jetzt darüber anmelden.'), 300);
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
     if (S.status.setupRequired) return renderSetup();
     if (S.status.loggedIn) return loadApp();
     return renderLogin(S.status.mfaPending);
@@ -427,7 +444,8 @@
             } catch (ex) { err.textContent = ex.message; btn.disabled = false; pw.select(); }
           },
         }, field('Benutzername', user), field('Passwort', pw),
-        h('label', { class: 'check' }, rem, 'Angemeldet bleiben (30 Tage)'), err, btn)]);
+        h('label', { class: 'check' }, rem, 'Angemeldet bleiben (30 Tage)'), err, btn),
+        providerButtons()]);
     } else {
       const code = h('input', { type: 'text', class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, autofocus: true, maxlength: 12, placeholder: '••••••' });
       const btn = h('button', { class: 'btn primary', style: { width: '100%', justifyContent: 'center' } }, 'Bestätigen');
@@ -447,6 +465,15 @@
         h('form', { onsubmit: (e) => { e.preventDefault(); submit(); } }, code, h('div', { style: { height: '12px' } }), err, btn),
         h('div', { style: { marginTop: '14px', textAlign: 'center' } }, h('button', { class: 'btn ghost small', onclick: async () => { await api('POST', '/api/logout'); renderLogin(false); } }, 'Zurück'))]);
     }
+  }
+
+  const PROVIDER_MARK = { google: 'G', microsoft: '⊞', authelia: 'A' };
+  function providerButtons() {
+    const list = (S.status && S.status.oidc) || [];
+    if (!list.length) return null;
+    return h('div', { class: 'oidc' }, h('div', { class: 'oidc-or' }, h('span', null, 'oder')),
+      list.map((p) => h('a', { class: 'btn oidc-btn', href: `/auth/oidc/${p.id}/start` },
+        h('span', { class: 'oidc-mark ' + p.id }, PROVIDER_MARK[p.id] || p.name.slice(0, 1)), `Mit ${p.name} anmelden`)));
   }
 
   async function loadApp() {
@@ -607,8 +634,9 @@
         href: '#/' + b.id, title: b.name, draggable: 'true',
         onclick: (e) => {
           e.preventDefault();
-          // Hauptseite oder eine Unterseite ist schon offen → Auswahl zeigen, sonst Hauptseite öffnen
-          if (asMenu && (b.id === S.cur || kidActive)) subMenu(b, el); else selectBoard(b.id);
+          // Seite mit Unterseiten: je nach Einstellung nur das Menü öffnen (aktuelle Seite bleibt offen)
+          // oder zuerst die Hauptseite öffnen und erst beim erneuten Klick das Menü zeigen
+          if (asMenu && (settings().subClick !== 'open' || b.id === S.cur || kidActive)) subMenu(b, el); else selectBoard(b.id);
         },
       },
       boardSymbol(b),
@@ -696,7 +724,10 @@
   // Auswahlmenü mit Hauptseite und Unterseiten direkt unter dem Eintrag in der Leiste
   function subMenu(b, anchor) {
     const r = anchor.getBoundingClientRect();
-    const entry = (x, sub) => ({ lead: boardSymbol(x), label: x.name, active: x.id === S.cur, sub, run: () => selectBoard(x.id) });
+    const st = settings();
+    const icons = !!st.subIcons;
+    const cls = 'sub' + (st.subIndent !== false ? ' indent' : '') + (icons ? ' with-icon' : '');
+    const entry = (x, sub) => ({ lead: !sub || icons ? boardSymbol(x) : null, label: x.name, active: x.id === S.cur, cls: sub ? cls : '', run: () => selectBoard(x.id) });
     showCtx(r.left, r.bottom + 6, [entry(b, false), '-', ...childBoards(b).map((k) => entry(k, true))]);
   }
   // Unterseiten: eine Ebene; ist die Hauptseite nicht sichtbar, erscheint die Unterseite als Hauptseite
@@ -852,6 +883,18 @@
   const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
   const isAndroid = /Android/i.test(navigator.userAgent);
   // Welche Art der Installation angeboten wird: eigenes App-Fenster oder Verknüpfung als normaler Browser-Tab
+  // Aussehen der Gruppen (Widgets) und Minimal-Ansicht über Attribute an <html> – reines CSS, kein Neuzeichnen
+  function applyLook() {
+    const st = settings();
+    const d = document.documentElement.dataset;
+    d.gfill = st.groupFill || 'glass';
+    d.galign = st.groupAlign || 'left';
+    d.gdiv = st.groupDivider ? '1' : '0';
+    d.hover = st.linkHover === false ? '0' : '1';
+    d.minimal = st.minimalUi ? '1' : '0';
+    if (st.groupFillColor) document.documentElement.style.setProperty('--gfill', st.groupFillColor);
+    else document.documentElement.style.removeProperty('--gfill');
+  }
   function applyManifest() {
     const mode = settings().pwaMode === 'browser' ? 'browser' : 'app';
     try { localStorage.setItem('ld-pwa', mode); } catch { /* egal */ } // wirkt ab dem nächsten Laden (theme-init.js)
@@ -931,6 +974,7 @@
     els.editBtn.classList.toggle('on', S.edit);
     els.editBtn.hidden = !(b && b.canEdit);
     els.main.classList.toggle('edit', S.edit);
+    document.documentElement.classList.toggle('editing', S.edit);
     els.main.dataset.tile = settings().tileSize;
     if (!b) {
       area.append(h('div', { class: 'empty-board' }, h('h3', null, 'Noch keine Seite'), h('p', null, 'Lege eine Seite (Rubrik) an, um Links zu sammeln.'),
@@ -986,13 +1030,14 @@
       h('h3', null, g.title || 'Ohne Titel'),
       g.sort && g.sort !== 'manual' ? h('span', { class: 'badge', title: 'Automatisch sortiert' }, ({ az: 'A–Z', za: 'Z–A', new: 'Neueste' })[g.sort]) : null,
       h('span', { class: 'count' }, g.links.length || ''),
+      g.desc && settings().groupDesc !== false ? h('p', { class: 'group-desc' }, g.desc) : null,
       S.edit ? h('button', { class: 'iconbtn', title: 'Gruppe bearbeiten', onclick: () => editGroup(b, g) }, ic('gear')) : null,
       h('button', { class: 'iconbtn', title: g.collapsed ? 'Aufklappen' : 'Zuklappen', style: g.collapsed ? null : { transform: 'rotate(180deg)' },
         onclick: () => { g.collapsed = !g.collapsed; if (b.canEdit) saveBoard(b); renderBoard(); } }, ic('chevron')));
     sec.append(head);
 
     const links = h('div', { class: 'links ' + (g.layout || 'tiles') });
-    const per = g.perRow || (!g.width && (g.layout === 'rows' || g.layout === 'list') ? 1 : 0); // automatische Breite: eine Spalte, volle Titel
+    const per = autoPer(g); // automatische Breite: bei vielen Links zwei Spalten, sonst eine
     if (per) { links.dataset.per = per; links.style.setProperty('--per', per); }
     const shown = displayLinks(g);
     shown.forEach((l, i) => links.append(renderTile(b, g, l, i, shown.length)));
@@ -1130,20 +1175,29 @@
       const per = g.perRow || Math.min(n, 6);
       return pad + per * tw + (per - 1) * gap + 4;
     }
-    // Listen: längster Eintrag in voller Länge
-    let item = 0;
+    // Listen: Breite nach den meisten Einträgen (einzelne sehr lange Titel werden gekürzt, voller Titel im Tooltip)
+    const widths = [];
     for (const t of tiles) {
+      if (t.classList.contains('add-tile')) continue;
       let need = t.getBoundingClientRect().width;
       for (const sel of ['.tt', '.d']) {
         const el = t.querySelector(sel);
         if (el && el.offsetParent !== null) need = Math.max(need, t.getBoundingClientRect().width - el.clientWidth + el.scrollWidth);
       }
-      if (t.classList.contains('add-tile')) need = 120;
-      item = Math.max(item, Math.min(need, 640));
+      widths.push(Math.min(need, 560));
     }
-    const per = g.perRow || 1;
+    widths.sort((x, y) => x - y);
+    const item = widths.length ? Math.max(160, widths[widths.length <= 4 ? widths.length - 1 : Math.floor((widths.length - 1) * 0.8)]) : 120;
+    const per = autoPer(g) || 1;
     return pad + per * (item + 6) + (per - 1) * gap;
   }
+  /** Links pro Zeile: fest eingestellt, sonst bei automatischer Breite ab 10 Links zwei Spalten (Listen). */
+  function autoPer(g) {
+    if (g.perRow) return g.perRow;
+    if (g.width || !(g.layout === 'rows' || g.layout === 'list')) return 0;
+    return g.links.length >= 10 ? 2 : 1;
+  }
+  const spanCache = new Map(); // im Bearbeiten-Modus dieselbe Breite wie in der Ansicht verwenden
   /** Gruppenbreiten setzen: feste Spalten (begrenzt auf das Raster) oder automatisch nach Inhalt. */
   function applySpans() {
     const grid = $('.groups');
@@ -1155,9 +1209,14 @@
       if (!g) return;
       if (g.width) { sec.style.gridColumn = `span ${Math.min(g.width, m.cols)}`; sec.classList.remove('auto-w'); return; }
       sec.classList.add('auto-w');
-      sec.style.gridColumn = 'span 1';
-      const need = neededWidth(sec, g);
-      const span = Math.max(1, Math.min(m.cols, Math.ceil((need + m.gap) / (m.colW + m.gap) - 0.02)));
+      const key = g.id + ':' + m.cols;
+      let span = S.edit ? spanCache.get(key) : 0;
+      if (!span) {
+        sec.style.gridColumn = 'span 1';
+        const need = neededWidth(sec, g);
+        span = Math.max(1, Math.min(m.cols, Math.ceil((need + m.gap) / (m.colW + m.gap) - 0.02)));
+        if (!S.edit) spanCache.set(key, span);
+      }
       sec.style.gridColumn = `span ${span}`;
     });
   }
@@ -1325,7 +1384,7 @@
     const mode = effMode(l);
     const a = h('a', {
       class: 'tile', href: l.url, dataset: { id: l.id }, title: l.desc ? `${l.title}\n${l.desc}\n${l.url}` : `${l.title}\n${l.url}`,
-      rel: 'noopener noreferrer', target: mode === 'tab' ? '_blank' : null, draggable: b.canEdit ? 'true' : 'false',
+      rel: 'noopener noreferrer', target: mode === 'tab' ? '_blank' : null, draggable: b.canEdit && (S.edit || settings().dragLinks !== false) ? 'true' : 'false',
     });
     if (l.tint) a.style.setProperty('--tint', l.tint);
     const checkable = l.check !== false && /^https?:\/\//i.test(l.checkUrl || l.url) && settings().showStatus;
@@ -1604,6 +1663,7 @@
     const isNew = !g;
     const d = isNew ? { title: '', color: '', width: 0, layout: 'tiles', sort: 'manual' } : { sort: 'manual', ...g };
     const title = h('input', { type: 'text', value: d.title, maxlength: 80, placeholder: 'z. B. Infrastruktur', autofocus: true });
+    const desc = h('input', { type: 'text', value: d.desc || '', maxlength: 200, placeholder: 'optional, z. B. Router, Switches und Monitoring' });
     const sw = h('div', { class: 'swatches' });
     const drawSw = () => {
       clear(sw);
@@ -1615,6 +1675,7 @@
     const iconPick = iconPicker(d);
     const body = h('div', null,
       field('Titel', title),
+      field('Beschreibung', desc, 'Erscheint unter dem Titel (abschaltbar unter Einstellungen → Darstellung).'),
       field('Farbe', sw),
       field('Icon', iconPick.el, 'Erscheint vor dem Gruppentitel. Mit gewählter Farbe bleibt zusätzlich der Farbpunkt sichtbar.'),
       field('Breite (Spalten)', seg([[0, 'Automatisch'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], d.width || 0, (v) => { d.width = v; }),
@@ -1646,7 +1707,7 @@
           class: 'btn primary', onclick: async (ev) => {
             ev.currentTarget.disabled = true;
             try { await iconPick.commit(); } catch (e) { toast('Icon konnte nicht gespeichert werden: ' + e.message, true); }
-            const vals = { title: title.value.trim(), color: d.color, icon: d.icon || '', emoji: d.emoji || '', width: d.width, layout: d.layout, sort: d.sort, perRow: d.perRow || 0 };
+            const vals = { title: title.value.trim(), desc: desc.value.trim(), color: d.color, icon: d.icon || '', emoji: d.emoji || '', width: d.width, layout: d.layout, sort: d.sort, perRow: d.perRow || 0 };
             if (isNew) b.groups.push({ id: uid(), collapsed: false, links: [], ...vals });
             else Object.assign(g, vals);
             saveBoard(b); m.close(); renderBoard();
@@ -2135,6 +2196,28 @@
       spRange, spVal), 'Frei verschiebbar zwischen Begrüßung und den Symbolen. Auf dem Handy nimmt das Suchfeld die ganze Breite ein.');
     const ipField = field('Eigene IP-Adresse anzeigen', seg([['off', 'Aus'], ['external', 'Öffentliche IPv4'], ['server', 'Wie vom Server gesehen']], st.showIp || 'off', (v) => { setSetting({ showIp: v }); refreshIp(true); }),
       '„Öffentliche IPv4“ fragt ipify.org nach der WAN-Adresse dieses Geräts (Anfrage direkt vom Browser). „Wie vom Server gesehen“ kommt ohne Drittanbieter aus, zeigt im Heimnetz aber die lokale Adresse und je nach Anschluss eine IPv6.');
+    const subOpts = h('div', { class: 'subopts' },
+      field('Klick auf eine Seite mit Unterseiten', seg([['menu', 'Nur Menü öffnen'], ['open', 'Hauptseite öffnen']], st.subClick || 'menu', (v) => setSetting({ subClick: v })),
+        '„Nur Menü öffnen“: die aktuelle Seite bleibt offen, bis du im Menü wählst. „Hauptseite öffnen“: erst die Hauptseite, ein weiterer Klick zeigt das Menü.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.subIcons, onchange: (e) => setSetting({ subIcons: e.target.checked }) }), 'Symbole der Unterseiten im Menü anzeigen'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.subIndent !== false, onchange: (e) => setSetting({ subIndent: e.target.checked }) }), 'Unterseiten im Menü einrücken'));
+    const syncSub = () => { subOpts.hidden = settings().subNav === 'inline'; };
+    syncSub();
+    const look = (patch) => { setSetting(patch); applyLook(); };
+    const fillColor = h('input', { type: 'color', value: st.groupFillColor || '#1e1e1e', title: 'Füllfarbe', oninput: (e) => look({ groupFillColor: e.target.value }) });
+    const syncFill = () => { fillColor.hidden = settings().groupFill !== 'custom'; };
+    const groupLook = h('div', { class: 'section' }, h('h4', null, 'Gruppen (Widgets)'),
+      field('Hintergrund', h('div', { class: 'row' }, seg([['glass', 'Standard'], ['solid', 'Gefüllt'], ['color', 'Gruppenfarbe'], ['custom', 'Eigene Farbe'], ['none', 'Ohne']], st.groupFill || 'glass',
+        (v) => { look({ groupFill: v, ...(v === 'custom' && !settings().groupFillColor ? { groupFillColor: fillColor.value } : {}) }); syncFill(); }), fillColor),
+      '„Gefüllt“ hebt die Gruppen deutlich vom Hintergrund ab, „Gruppenfarbe“ tönt sie in ihrer Farbe.'),
+      field('Gruppentitel', seg([['left', 'Links'], ['center', 'Mittig']], st.groupAlign || 'left', (v) => look({ groupAlign: v }))),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.groupDivider, onchange: (e) => look({ groupDivider: e.target.checked }) }), 'Trennlinie zwischen Titel und Links'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.groupDesc !== false, onchange: (e) => { look({ groupDesc: e.target.checked }); renderBoard(); } }), 'Beschreibung der Gruppen unter dem Titel anzeigen'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.linkHover !== false, onchange: (e) => look({ linkHover: e.target.checked }) }), 'Links beim Überfahren mit der Maus hervorheben'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.minimalUi, onchange: (e) => { look({ minimalUi: e.target.checked }); renderBoard(); } }),
+        'Minimal-Ansicht: Bearbeiten-Knöpfe, Einklapp-Pfeile und Anzahl ausblenden'),
+      h('div', { class: 'hint' }, 'In der Minimal-Ansicht startet Taste E (oder Rechtsklick auf einen Link → Bearbeiten) das Bearbeiten; dann ist alles wieder sichtbar.'));
+    syncFill();
     const labelsBox = h('input', { type: 'checkbox', checked: st.railLabels !== false, onchange: (e) => { setSetting({ railLabels: e.target.checked }); applyRailLayout(); } });
     const railLabels = h('label', { class: 'check' }, labelsBox, 'Seitennamen in der oberen Leiste anzeigen');
     const syncLabels = () => { const top = settings().railPos === 'top'; labelsBox.disabled = !top; railLabels.classList.toggle('disabled', !top); };
@@ -2147,9 +2230,11 @@
       field('Kachelgröße', seg([['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']], st.tileSize, (v) => { setSetting({ tileSize: v }); renderBoard(); })),
       searchPosField,
       ipField,
+      groupLook,
       field('Seitenleiste', railPos, 'Oben erscheint die Leiste wie eine Taskleiste über dem Dashboard.'),
-      field('Unterseiten in der oberen Leiste und am Handy', seg([['popup', 'Als Auswahlmenü'], ['inline', 'Neben der Hauptseite']], st.subNav || 'popup', (v) => { setSetting({ subNav: v }); renderRail(); }),
-        '„Als Auswahlmenü“: Pfeil an der Hauptseite (oder erneutes Tippen) öffnet die Unterseiten darunter. In der Leiste links stehen Unterseiten immer eingerückt darunter.'),
+      field('Unterseiten in der oberen Leiste und am Handy', seg([['popup', 'Als Auswahlmenü'], ['inline', 'Neben der Hauptseite']], st.subNav || 'popup', (v) => { setSetting({ subNav: v }); renderRail(); syncSub(); }),
+        'In der Leiste links stehen Unterseiten immer eingerückt unter ihrer Hauptseite.'),
+      subOpts,
       railLabels,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.railNumbers !== false, onchange: (e) => { setSetting({ railNumbers: e.target.checked }); applyRailLayout(); } }),
         'Zahlen in der Leiste anzeigen (Tastenkürzel 1–9 und Anzahl im Eingang)'),
@@ -2176,6 +2261,8 @@
         'Viele Seiten (z. B. eBay, Google, Banken) verbieten das Einbetten. LinkDash prüft das vorab und öffnet sie dann automatisch so.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.archiveDefault, onchange: (e) => setSetting({ archiveDefault: e.target.checked }) }),
         '„Archivieren“ beim Anlegen von Links und in der Browser-Erweiterung vorauswählen'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.dragLinks !== false, onchange: (e) => { setSetting({ dragLinks: e.target.checked }); renderBoard(); } }),
+        'Links auch außerhalb des Bearbeiten-Modus per Drag & Drop verschieben'),
       field('Standard beim Öffnen von Links', seg([['tab', 'Neuer Tab'], ['same', 'Gleicher Tab'], ['popup', 'Popup-Fenster'], ['overlay', 'Overlay']], st.openMode, (v) => { setSetting({ openMode: v }); renderBoard(); }),
         'Gilt für alle Links mit „Standard“. Jeder Link kann das einzeln überschreiben. Strg+Klick/Mittelklick öffnet immer im Hintergrund-Tab; Rechtsklick bietet alle Varianten.'),
       field('Websuche', se, h('span', null, 'Vorlagen: ', presets.map(([n, u], i) => [i ? ' · ' : '', h('a', { href: '#', onclick: (e) => { e.preventDefault(); se.value = u; setSetting({ searchEngine: u }); } }, n)]))),
@@ -2220,7 +2307,7 @@
         h('p', { class: 'hint', style: { marginTop: 0 } }, `Benutzername: ${u.username} · Rolle: ${u.role === 'admin' ? 'Administrator' : 'Benutzer'}`),
         field('Anzeigename', dn)),
       h('div', { class: 'section' }, h('h4', null, 'Passwort ändern'),
-        field('Aktuelles Passwort', cur), h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Neues Passwort', n1)), h('div', { class: 'grow' }, field('Wiederholen', n2))),
+        u.noPassword ? h('p', { class: 'hint', style: { marginTop: 0 } }, 'Dein Konto wurde über OAuth angelegt und hat noch kein Passwort. Hier kannst du eines festlegen.') : field('Aktuelles Passwort', cur), h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Neues Passwort', n1)), h('div', { class: 'grow' }, field('Wiederholen', n2))),
         err, h('div', { class: 'row end' }, h('button', {
           class: 'btn primary', onclick: async () => {
             err.textContent = '';
@@ -2337,6 +2424,30 @@
     };
     draw();
     el.append(sec);
+    const providers = (S.status && S.status.oidc) || [];
+    if (providers.length) {
+      const box = h('div', { class: 'section' });
+      const drawOidc = () => {
+        clear(box).append(h('h4', null, 'Anmeldung über andere Konten (OAuth)'),
+          h('p', { class: 'hint', style: { marginTop: 0 } }, 'Verknüpfte Konten ersetzen das Passwort bei der Anmeldung. Ist 2FA aktiv, wird der Code zusätzlich abgefragt (sofern der Administrator nichts anderes eingestellt hat).'),
+          h('table', { class: 'list' }, providers.map((p) => {
+            const link = (u.oidc || []).find((x) => x.provider === p.id);
+            return h('tr', null,
+              h('td', null, h('span', { class: 'oidc-mark ' + p.id }, PROVIDER_MARK[p.id] || p.name.slice(0, 1)), ' ', p.name),
+              h('td', { class: 'hint' }, link ? `${link.email || 'verknüpft'} · seit ${new Date(link.linkedAt).toLocaleDateString('de-DE')}` : 'nicht verknüpft'),
+              h('td', { style: { textAlign: 'right' } }, link
+                ? h('button', { class: 'btn small', onclick: async () => {
+                  if (!(await confirmDlg(`Verknüpfung mit ${p.name} trennen?`, { ok: 'Trennen' }))) return;
+                  try { S.user = (await api('DELETE', '/api/me/oidc/' + p.id)).user; Object.assign(u, S.user); drawOidc(); } catch (e) { toast(e.message, true); }
+                } }, 'Trennen')
+                : h('button', { class: 'btn small primary', onclick: async () => {
+                  try { location.href = (await api('POST', '/api/me/oidc/link', { provider: p.id })).url; } catch (e) { toast(e.message, true); }
+                } }, 'Verknüpfen')));
+          })));
+      };
+      drawOidc();
+      el.append(box);
+    }
   }
 
   function tabExt(el) {

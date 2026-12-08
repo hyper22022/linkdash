@@ -1,11 +1,11 @@
-# LinkDash v1.6.0 – Start:  cp .env.example .env  →  Werte anpassen  →  docker compose up -d
+# LinkDash v1.7.0 – Start:  cp .env.example .env  →  Werte anpassen  →  docker compose up -d
 # Einrichtungscode für das erste Admin-Konto:  docker compose logs linkdash
 name: linkdash
 
 services:
   linkdash:
     build: .
-    image: ${LINKDASH_IMAGE:-linkdash:1.6.0}
+    image: ${LINKDASH_IMAGE:-linkdash:1.7.0}
     container_name: linkdash
     restart: unless-stopped
     init: true
@@ -21,6 +21,19 @@ services:
       ARCHIVE_KEEP: ${ARCHIVE_KEEP:-5}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       EXT_GECKO_ID: ${EXT_GECKO_ID:-}
+      # Anmeldung über OAuth/OIDC (optional, siehe .env.example)
+      OIDC_GOOGLE_CLIENT_ID: ${OIDC_GOOGLE_CLIENT_ID:-}
+      OIDC_GOOGLE_CLIENT_SECRET: ${OIDC_GOOGLE_CLIENT_SECRET:-}
+      OIDC_MICROSOFT_CLIENT_ID: ${OIDC_MICROSOFT_CLIENT_ID:-}
+      OIDC_MICROSOFT_CLIENT_SECRET: ${OIDC_MICROSOFT_CLIENT_SECRET:-}
+      OIDC_MICROSOFT_TENANT: ${OIDC_MICROSOFT_TENANT:-common}
+      OIDC_AUTHELIA_ISSUER: ${OIDC_AUTHELIA_ISSUER:-}
+      OIDC_AUTHELIA_CLIENT_ID: ${OIDC_AUTHELIA_CLIENT_ID:-}
+      OIDC_AUTHELIA_CLIENT_SECRET: ${OIDC_AUTHELIA_CLIENT_SECRET:-}
+      OIDC_AUTHELIA_NAME: ${OIDC_AUTHELIA_NAME:-Authelia}
+      OIDC_AUTO_CREATE: ${OIDC_AUTO_CREATE:-false}
+      OIDC_ALLOWED_EMAILS: ${OIDC_ALLOWED_EMAILS:-}
+      OIDC_REQUIRE_2FA: ${OIDC_REQUIRE_2FA:-true}
     # Standard: nur lokal erreichbar (Reverse-Proxy auf demselben Host).
     # Proxy auf anderem Host: LINKDASH_BIND=0.0.0.0 setzen und den Port per Firewall auf den Proxy beschränken.
     ports:

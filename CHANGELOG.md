@@ -2,6 +2,19 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.7.0] – 2026-12-08
+
+### Neu
+- Aussehen der Gruppen (*Einstellungen → Darstellung → Gruppen*): Hintergrund **Standard, Gefüllt, Gruppenfarbe, eigene Farbe oder ohne**; Gruppentitel **mittig**; **Trennlinie** zwischen Titel und Links; Hervorhebung beim Überfahren abschaltbar.
+- **Minimal-Ansicht**: blendet Bearbeiten-Knöpfe, Einklapp-Pfeile, Anzahl und Sortierhinweis aus (eingeklappte Gruppen werden dann aufgeklappt gezeigt). Taste E oder Rechtsklick → Bearbeiten zeigt alles wieder.
+- Option, Links außerhalb des Bearbeiten-Modus **nicht ziehen** zu können (*Einstellungen → Verhalten*).
+- Auswahlmenü für Unterseiten (*Einstellungen → Darstellung*): wählbar, ob ein Klick auf eine Seite mit Unterseiten **nur das Menü öffnet** (aktuelle Seite bleibt offen) oder zuerst die Hauptseite; Symbole der Unterseiten im Menü ein-/ausblendbar; Unterseiten eingerückt oder linksbündig.
+- **Beschreibung für Gruppen**: optionaler Text unter dem Gruppentitel (im Gruppen-Dialog), global ein-/ausblendbar.
+- **Anmeldung über OAuth / OpenID Connect** mit **Google**, **Microsoft** und **Authelia** (oder jedem anderen OIDC-Anbieter): Konfiguration über `OIDC_…`-Variablen, Verknüpfen unter *Einstellungen → Sicherheit*, Knöpfe auf der Anmeldeseite. PKCE, state, nonce, Signaturprüfung des ID-Tokens; Zuordnung nur über die Kennung des Anbieters; 2FA wird weiterhin abgefragt; automatisches Anlegen von Konten optional.
+
+### Geändert
+- Automatische Gruppenbreite bei Listen: ab 10 Links zwei Spalten; die Breite richtet sich nach den meisten Titeln statt nach dem längsten (sehr lange Titel werden gekürzt, voller Titel im Tooltip). Im Bearbeiten-Modus bleibt die Breite wie in der Ansicht.
+
 ## [1.6.0] – 2026-12-08
 
 ### Neu
@@ -89,6 +102,7 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.7.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.7.0
 [1.6.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.6.0
 [1.5.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.5.0
 [1.4.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.4.0

@@ -31,13 +31,76 @@ class Client {
   del(u) { return this.req('DELETE', u); }
 }
 
+// ---------------------------------------------------------------- Mock-OIDC-Anbieter (wie Authelia)
+const http = require('http');
+const crypto = require('crypto');
+const MOCK_PORT = PORT + 100;
+const ISS = `http://127.0.0.1:${MOCK_PORT}`;
+const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const mockCodes = new Map();
+function signJwt(claims) {
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const data = enc({ alg: 'RS256', kid: 'k1', typ: 'JWT' }) + '.' + enc(claims);
+  return data + '.' + crypto.sign('sha256', Buffer.from(data), privateKey).toString('base64url');
+}
+const mock = http.createServer((req, res) => {
+  const json = (o, st = 200) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (req.url === '/.well-known/openid-configuration') {
+    return json({ issuer: ISS, authorization_endpoint: ISS + '/authorize', token_endpoint: ISS + '/token', jwks_uri: ISS + '/jwks', token_endpoint_auth_methods_supported: ['client_secret_basic'] });
+  }
+  if (req.url === '/jwks') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'RS256' }] });
+  if (req.url === '/token' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    return req.on('end', () => {
+      const f = new URLSearchParams(body);
+      if (req.headers.authorization !== 'Basic ' + Buffer.from('linkdash:mock-secret').toString('base64')) return json({ error: 'invalid_client' }, 401);
+      const c = mockCodes.get(f.get('code'));
+      mockCodes.delete(f.get('code'));
+      if (!c) return json({ error: 'invalid_grant' }, 400);
+      if (crypto.createHash('sha256').update(f.get('code_verifier') || '').digest('base64url') !== c.challenge) return json({ error: 'invalid_grant', error_description: 'PKCE' }, 400);
+      const now = Math.floor(Date.now() / 1000);
+      const claims = { iss: ISS, aud: 'linkdash', sub: c.sub, email: c.email, email_verified: true, nonce: c.nonce, iat: now, exp: now + 300, ...(c.claims || {}) };
+      let idToken = signJwt(claims);
+      if (c.tamper) idToken = idToken.slice(0, -4) + (idToken.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+      return json({ access_token: 'x', token_type: 'Bearer', id_token: idToken });
+    });
+  }
+  return json({ error: 'not found' }, 404);
+});
+
+/** Kompletter Anmelde-Durchlauf über den Mock-Anbieter. Gibt die Rücksprungadresse von LinkDash zurück. */
+async function oidcFlow(client, { sub, email = '', startPath = '/auth/oidc/authelia/start', tamper = false, claims, badState = false }) {
+  const r1 = await fetch(BASE + startPath, { redirect: 'manual', headers: client.cookie ? { Cookie: client.cookie } : {} });
+  const loc = r1.headers.get('location');
+  if (!loc.startsWith(ISS)) return loc;
+  const u = new URL(loc);
+  const flow = r1.headers.getSetCookie().find((c) => c.startsWith('ld_oidc=')).split(';')[0];
+  const code = 'code-' + crypto.randomBytes(6).toString('hex');
+  mockCodes.set(code, { sub, email, nonce: u.searchParams.get('nonce'), challenge: u.searchParams.get('code_challenge'), tamper, claims });
+  const state = badState ? 'falsch' : u.searchParams.get('state');
+  const r2 = await fetch(`${BASE}/auth/oidc/authelia/callback?code=${code}&state=${encodeURIComponent(state)}`, {
+    redirect: 'manual', headers: { Cookie: [client.cookie, flow].filter(Boolean).join('; ') },
+  });
+  const sid = r2.headers.getSetCookie().find((c) => /^(__Host-)?ld_sid=[^;]/.test(c));
+  if (sid) client.cookie = sid.split(';')[0];
+  return r2.headers.get('location');
+}
+
 let passed = 0;
 async function step(name, fn) {
   try { await fn(); passed++; console.log('  ✓', name); } catch (e) { console.error('  ✗', name, '\n   ', e.message); process.exitCode = 1; throw e; }
 }
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, DATA_DIR: DATA, HOST: '127.0.0.1', SETUP_TOKEN: 'TEST-SETUP-CODE', TRUST_PROXY: '1', SECRET_KEY: 'test-secret-key-0123456789' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  await new Promise((r) => mock.listen(MOCK_PORT, '127.0.0.1', r));
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: {
+      ...process.env, PORT, DATA_DIR: DATA, HOST: '127.0.0.1', SETUP_TOKEN: 'TEST-SETUP-CODE', TRUST_PROXY: '1', SECRET_KEY: 'test-secret-key-0123456789',
+      PUBLIC_URL: BASE, OIDC_AUTHELIA_ISSUER: ISS, OIDC_AUTHELIA_CLIENT_ID: 'linkdash', OIDC_AUTHELIA_CLIENT_SECRET: 'mock-secret', OIDC_ALLOW_HTTP: 'true',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   srv.stderr.on('data', (d) => process.stderr.write(d));
   await new Promise((res) => srv.stdout.on('data', (d) => { if (String(d).includes('server.started')) res(); }));
   const admin = new Client();
@@ -465,6 +528,42 @@ async function step(name, fn) {
       const after = (await admin.get('/api/boards')).data.filter((b) => b.own).length;
       assert.strictEqual(after, before + ex.data.boards.filter((b) => b.kind !== 'inbox').length);
     });
+    await step('OAuth/OIDC: Anbieter, unbekanntes Konto, Verknüpfen, Anmelden, Angriffe', async () => {
+      const st = (await new Client().get('/api/status')).data;
+      assert.deepStrictEqual(st.oidc, [{ id: 'authelia', name: 'Authelia' }]);
+      await admin.post('/api/admin/users', { username: 'dora', password: 'Gruene-Wiese-99x', role: 'user' });
+      const dora = new Client();
+      assert.strictEqual((await dora.post('/api/login', { username: 'dora', password: 'Gruene-Wiese-99x' })).status, 200);
+      // unbekanntes Konto → keine Anmeldung
+      const anon = new Client();
+      assert.strictEqual(await oidcFlow(anon, { sub: 'u-dora', email: 'dora@example.org' }), '/?login_error=not_linked');
+      assert.strictEqual((await anon.get('/api/bootstrap')).status, 401);
+      // Verknüpfen nur über Einmal-Adresse aus der angemeldeten Sitzung
+      const link = await dora.post('/api/me/oidc/link', { provider: 'authelia' });
+      assert.ok(link.data.url.startsWith('/auth/oidc/authelia/start?t='));
+      assert.strictEqual(await oidcFlow(dora, { sub: 'u-dora', startPath: link.data.url }), '/?oidc=linked');
+      assert.strictEqual(await oidcFlow(dora, { sub: 'u-dora', startPath: link.data.url }), '/?login_error=link_expired'); // nur einmal
+      assert.strictEqual((await dora.get('/api/bootstrap')).data.user.oidc[0].provider, 'authelia');
+      // Anmelden über den Anbieter
+      const fresh = new Client();
+      assert.strictEqual(await oidcFlow(fresh, { sub: 'u-dora' }), '/?');
+      assert.strictEqual((await fresh.get('/api/bootstrap')).data.user.username, 'dora');
+      // falscher state, manipulierte Signatur, falsche nonce, falscher Empfänger
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', badState: true }), '/?login_error=state');
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', tamper: true }), '/?login_error=provider');
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', claims: { nonce: 'anders' } }), '/?login_error=provider');
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', claims: { aud: 'fremd' } }), '/?login_error=provider');
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', claims: { iss: 'http://evil.example' } }), '/?login_error=provider');
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora', claims: { exp: 1000 } }), '/?login_error=provider');
+      // dieselbe Kennung kann nicht an ein zweites Konto gehängt werden
+      const l2 = await admin.post('/api/me/oidc/link', { provider: 'authelia' });
+      assert.strictEqual(await oidcFlow(admin, { sub: 'u-dora', startPath: l2.data.url }), '/?login_error=in_use');
+      // E-Mail allein verknüpft nichts
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'anderer', email: 'dora@example.org' }), '/?login_error=not_linked');
+      // trennen
+      assert.strictEqual((await dora.del('/api/me/oidc/authelia')).status, 200);
+      assert.strictEqual(await oidcFlow(new Client(), { sub: 'u-dora' }), '/?login_error=not_linked');
+    });
     await step('Unterseiten: eine Ebene, Löschen der Hauptseite löst sie', async () => {
       const top = (await admin.post('/api/boards', { name: 'Gaming' })).data;
       const kid = (await admin.post('/api/boards', { name: 'Diablo 4', parent: top.id })).data;
@@ -523,6 +622,7 @@ async function step(name, fn) {
     console.log(`\nAbbruch nach ${passed} bestandenen Tests.`);
   } finally {
     srv.kill();
+    mock.close();
     await new Promise((r) => srv.once('exit', r));
     fs.rmSync(DATA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

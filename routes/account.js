@@ -12,12 +12,33 @@ module.exports = function accountRoutes(app) {
   route('GET', '/api/me/ip', (c) => ({ ip: String(ipOf(c) || '').replace(/^::ffff:/, '') }));
 
   async function requirePassword(c, pw) {
+    // Konten ohne Passwort (über OAuth angelegt): frische Anmeldung beim Anbieter genügt
+    if (c.user.noPassword) {
+      if (Date.now() - c.session.created < 15 * 60e3) return;
+      fail(401, 'Bitte zuerst unter „Passwort ändern“ ein Passwort setzen oder dich neu anmelden.');
+    }
     if (limiter.hit('reauth:' + c.user.id, 10, M15)) fail(429, 'Zu viele Versuche.');
     if (!(await sec.verifyPassword(typeof pw === 'string' ? pw.slice(0, 256) : '', c.user.passHash))) {
       log.warn('auth.reauth_failed', { user: c.user.username, ip: ipOf(c) });
       fail(401, 'Passwort falsch.');
     }
   }
+
+  // Anmeldung über Google/Microsoft/Authelia verknüpfen: liefert eine Einmal-Adresse (2 Minuten gültig)
+  route('POST', '/api/me/oidc/link', (c) => {
+    const url = app.oidc.linkUrl(c.user, c.session, model.str(c.body.provider, 20));
+    if (!url) fail(400, 'Dieser Anbieter ist nicht eingerichtet.');
+    return { url };
+  });
+  route('DELETE', '/api/me/oidc/:provider', (c) => {
+    const left = (c.user.oidc || []).filter((x) => x.provider !== c.params.provider);
+    if (left.length === (c.user.oidc || []).length) fail(404, 'Nicht verknüpft.');
+    if (c.user.noPassword && !left.length) fail(400, 'Setze zuerst ein Passwort – sonst könntest du dich nicht mehr anmelden.');
+    c.user.oidc = left;
+    store.save();
+    log.info('auth.oidc_unlinked', { user: c.user.username, provider: c.params.provider, ip: ipOf(c) });
+    return { user: model.selfUser(c.user) };
+  });
 
   route('PUT', '/api/me/settings', (c) => {
     c.user.settings = model.cleanSettings(c.body, c.user.settings);
@@ -27,9 +48,10 @@ module.exports = function accountRoutes(app) {
   });
 
   route('POST', '/api/me/password', async (c) => {
-    await requirePassword(c, c.body.current);
+    if (!c.user.noPassword) await requirePassword(c, c.body.current);
     model.checkPassword(c.body.password, fail, c.user.username);
     c.user.passHash = await sec.hashPassword(c.body.password);
+    delete c.user.noPassword;
     model.dropUserSessions(c.user.id, c.session.id);
     log.info('account.password_changed', { user: c.user.username, ip: ipOf(c) });
     return { ok: true };

@@ -15,6 +15,7 @@ module.exports = function authRoutes(app) {
     loggedIn: !!c.user && !c.session.mfaPending,
     mfaPending: !!(c.session && c.session.mfaPending),
     appTitle: db().config.appTitle,
+    oidc: app.oidc.list(),
   }));
 
   route('POST', '/api/setup', { auth: 'none' }, async (c) => {

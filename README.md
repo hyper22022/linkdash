@@ -33,7 +33,7 @@ docker compose logs linkdash     # zeigt den Einrichtungscode
 
 Danach die Seite über den Reverse-Proxy öffnen (lokal: <http://127.0.0.1:3210>), den **Einrichtungscode** aus dem Log eingeben und das Admin-Konto anlegen. Ohne diesen Code kann niemand die Erstinstallation übernehmen.
 
-Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.6.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
+Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.7.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
 
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 
@@ -59,6 +59,32 @@ Alle Einstellungen per Umgebungsvariable (`.env`), vollständige Liste mit Erkl�
 | `ARCHIVE_MAX_MB` / `ARCHIVE_KEEP` | `40` / `5` | Archivgröße und Stände je Link |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `LINKDASH_BIND` / `LINKDASH_PORT` | `127.0.0.1` / `3210` | Port-Bindung auf dem Host |
+
+## Anmeldung über Google, Microsoft oder Authelia (OAuth/OIDC)
+
+Optional zusätzlich zum Passwort. Voraussetzung: `PUBLIC_URL` ist gesetzt.
+
+1. Beim Anbieter eine Anwendung anlegen und als **Redirect URI** `https://dash.example.com/auth/oidc/<anbieter>/callback` eintragen (`google`, `microsoft` oder `authelia`).
+2. Client-ID und -Secret in die `.env` schreiben (Variablen `OIDC_…`, siehe [`.env.example`](.env.example)) und den Container neu starten.
+3. In LinkDash unter *Einstellungen → Sicherheit* das Konto **verknüpfen**. Danach erscheint auf der Anmeldeseite „Mit … anmelden“.
+
+Beispiel für **Authelia** (`configuration.yml`):
+
+```yaml
+identity_providers:
+  oidc:
+    clients:
+      - client_id: linkdash
+        client_name: LinkDash
+        client_secret: '$pbkdf2-sha512$…'   # Hash des Secrets (authelia crypto hash generate)
+        public: false
+        authorization_policy: two_factor
+        redirect_uris: [https://dash.example.com/auth/oidc/authelia/callback]
+        scopes: [openid, email, profile]
+        token_endpoint_auth_method: client_secret_basic
+```
+
+Sicherheit: Authorization Code mit PKCE, `state` und `nonce`; das ID-Token wird mit den Schlüsseln des Anbieters geprüft. Konten werden ausschließlich über die feste Kennung des Anbieters zugeordnet, nie über die E-Mail-Adresse. Neue Konten entstehen nur mit `OIDC_AUTO_CREATE=true`. Ist 2FA aktiv, wird der Code auch nach OAuth abgefragt (`OIDC_REQUIRE_2FA`).
 
 ## Browser-Erweiterung
 
