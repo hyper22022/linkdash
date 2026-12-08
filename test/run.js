@@ -505,6 +505,13 @@ async function step(name, fn) {
         assert.ok(!(await t.text()).includes("require("), bad);
       }
     });
+    await step('App-Manifest in beiden Varianten', async () => {
+      const a = await (await fetch(BASE + '/manifest.webmanifest')).json();
+      const b = await (await fetch(BASE + '/manifest.webmanifest?mode=browser')).json();
+      assert.strictEqual(a.display, 'standalone');
+      assert.strictEqual(b.display, 'browser');
+      assert.ok(a.icons.some((i) => i.purpose === 'maskable'));
+    });
     await step('Daten landen auf der Platte, Passwörter gehasht', async () => {
       await new Promise((r) => setTimeout(r, 400));
       const raw = fs.readFileSync(path.join(DATA, 'db.json'), 'utf8');

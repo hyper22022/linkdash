@@ -2,6 +2,15 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.5.0] – 2026-12-08
+
+### Neu
+- Handy/Tablet: **Wischen nach links/rechts** wechselt zur nächsten/vorigen Seite (Reihenfolge wie in der Leiste, inkl. Unterseiten); abschaltbar unter *Einstellungen → Verhalten*.
+- **Installieren als**: eigenes App-Fenster oder Verknüpfung, die LinkDash als normalen Browser-Tab öffnet – dann öffnen Links als echte neue Tabs (*Einstellungen → Verhalten*).
+
+### Entfernt
+- Die Übergabe von Links aus der installierten App an den Browser per Android-Intent: Firefox leitet solche Links an sich selbst zurück ins eingebettete Fenster. Ersatz ist die Installation als Verknüpfung (siehe oben).
+
 ## [1.4.0] – 2026-12-08
 
 ### Neu
@@ -71,6 +80,7 @@ Erste veröffentlichte Version.
 - SSRF-Schutz für alle Server-Abrufe, Sandbox für Archivkopien.
 - Gehärteter Container (ohne Root, schreibgeschützt, ohne Zusatzrechte).
 
+[1.5.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.5.0
 [1.4.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.4.0
 [1.3.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.3.0
 [1.2.0]: https://github.com/hyper22022/linkdash/releases/tag/v1.2.0

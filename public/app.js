@@ -131,6 +131,7 @@
     if (t === 'system') t = media.matches ? 'light' : (st.systemDark === 'amoled' ? 'amoled' : 'dark');
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty('--accent', st.accent);
+    applyManifest();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = t === 'amoled' ? '#000000' : t === 'light' ? '#f2efe8' : '#101215';
     try { localStorage.setItem('ld-theme', st.theme); localStorage.setItem('ld-dark', st.systemDark || 'dark'); localStorage.setItem('ld-accent', st.accent); } catch { /* egal */ }
@@ -574,7 +575,7 @@
     }
     const ff = /Firefox\//.test(navigator.userAgent);
     return h('p', { class: 'hint' }, isAndroid
-      ? (ff ? 'Firefox: Menü ⋮ → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“.' : 'Browser-Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.')
+      ? (ff ? 'Firefox: Menü ⋮ → „Zum Startbildschirm hinzufügen“ bzw. „Installieren“.' : 'Browser-Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.')
       : /iPhone|iPad/i.test(navigator.userAgent) ? 'Safari: Teilen → „Zum Home-Bildschirm“.'
         : ff ? 'Firefox (Windows): Adressleiste → Symbol „Als Web-App hinzufügen“, sofern verfügbar.' : 'Chrome/Edge: Symbol „App installieren“ rechts in der Adressleiste.');
   }
@@ -709,6 +710,44 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBoards(); });
   setInterval(syncBoards, 90000);
 
+  // Reihenfolge wie in der Leiste: Eingang, dann Seiten mit ihren Unterseiten
+  function navOrder() {
+    const inbox = S.boards.find((b) => b.kind === 'inbox' && b.own);
+    const out = inbox ? [inbox] : [];
+    for (const b of [...topBoards().filter((x) => x.own && x !== inbox), ...topBoards().filter((x) => !x.own)]) out.push(b, ...childBoards(b));
+    return out;
+  }
+  // Handy/Tablet: waagerecht wischen wechselt zur vorigen/nächsten Seite
+  (function setupSwipe() {
+    let t0 = null;
+    const skip = (el) => el.closest('input, textarea, select, .rail, .modal, .frame-wrap, .ctx, .results, [contenteditable]');
+    document.addEventListener('touchstart', (e) => {
+      t0 = null;
+      if (!S.user || S.edit || e.touches.length !== 1 || stack.length || settings().swipe === false || skip(e.target)) return;
+      const t = e.touches[0];
+      if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // Systemgesten am Rand nicht stören
+      t0 = { x: t.clientX, y: t.clientY, at: Date.now() };
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (!t0) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+      const quick = Date.now() - t0.at < 700;
+      t0 = null;
+      if (!quick || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+      const list = navOrder();
+      const i = list.findIndex((b) => b.id === S.cur);
+      const next = list[i + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      selectBoard(next.id);
+      if (els.board && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        els.board.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      }
+      const active = els.rail && els.rail.querySelector('.board-item.active');
+      if (active) active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }, { passive: true });
+  })();
+
   function selectBoard(id) {
     if (!S.boards.some((b) => b.id === id)) return;
     S.cur = id;
@@ -787,19 +826,16 @@
   const MODE_LABEL = { tab: 'Neuer Tab', same: 'Gleicher Tab', popup: 'Popup-Fenster', overlay: 'Overlay' };
   const MODE_ICON = { tab: 'tab', same: 'same', popup: 'popup', overlay: 'overlay' };
 
-  // Installierte App (PWA) auf Android: Links an den Browser übergeben statt im App-Fenster zu öffnen
   const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
   const isAndroid = /Android/i.test(navigator.userAgent);
-  function openInBrowser(url) {
-    const u = new URL(url);
-    const pkg = /Firefox\//.test(navigator.userAgent) ? 'package=org.mozilla.firefox;' : '';
-    location.href = `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${u.protocol.slice(0, -1)};action=android.intent.action.VIEW;`
-      + `category=android.intent.category.BROWSABLE;${pkg}S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  // Welche Art der Installation angeboten wird: eigenes App-Fenster oder Verknüpfung als normaler Browser-Tab
+  function applyManifest() {
+    const link = document.querySelector('link[rel="manifest"]');
+    if (link) link.href = settings().pwaMode === 'browser' ? '/manifest.webmanifest?mode=browser' : '/manifest.webmanifest';
   }
 
   function openLink(l, mode) {
     mode = mode || effMode(l);
-    if (isAndroid && isStandalone() && settings().pwaBrowser !== false && mode !== 'overlay' && /^https?:/i.test(l.url)) { openInBrowser(l.url); return; }
     if (mode === 'same') { location.href = l.url; return; }
     if (mode === 'popup') {
       const w = Math.min(l.popupW || 1200, screen.availWidth), hh = Math.min(l.popupH || 800, screen.availHeight);
@@ -2115,9 +2151,12 @@
         'Gilt für alle Links mit „Standard“. Jeder Link kann das einzeln überschreiben. Strg+Klick/Mittelklick öffnet immer im Hintergrund-Tab; Rechtsklick bietet alle Varianten.'),
       field('Websuche', se, h('span', null, 'Vorlagen: ', presets.map(([n, u], i) => [i ? ' · ' : '', h('a', { href: '#', onclick: (e) => { e.preventDefault(); se.value = u; setSetting({ searchEngine: u }); } }, n)]))),
       h('div', { class: 'section' }, h('h4', null, 'Als App (Handy/PC)'),
+        field('Installieren als', seg([['app', 'Eigenes App-Fenster'], ['browser', 'Verknüpfung (Browser-Tab)']], st.pwaMode || 'app', (v) => { setSetting({ pwaMode: v }); applyManifest(); }),
+          '„Eigenes App-Fenster“: ohne Adressleiste; Firefox öffnet Links darin in einem eingebetteten Fenster (dort ⋮ → „In Firefox öffnen“). '
+          + '„Verknüpfung“: das Symbol auf dem Startbildschirm öffnet LinkDash als normalen Tab, Links öffnen als neue Tabs. Nach dem Umstellen die App bzw. Verknüpfung einmal entfernen und neu hinzufügen.'),
         installBox(),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.pwaBrowser !== false, onchange: (e) => setSetting({ pwaBrowser: e.target.checked }) }),
-          'Android: In der installierten App Links im Browser öffnen (Firefox: als neuer Tab) statt im App-Fenster')),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.swipe !== false, onchange: (e) => setSetting({ swipe: e.target.checked }) }),
+          'Handy/Tablet: nach links/rechts wischen wechselt die Seite')),
       h('div', { class: 'section' }, h('h4', null, 'Tastenkürzel'),
         h('table', { class: 'list' }, [
           ['/', 'Suche fokussieren (oder einfach lostippen)'], ['1 – 9', 'Seite wechseln'], ['E', 'Bearbeiten ein/aus'], ['Esc', 'Schließen / Bearbeiten beenden'],

@@ -1,11 +1,11 @@
-# LinkDash v1.4.0 – Start:  cp .env.example .env  →  Werte anpassen  →  docker compose up -d
+# LinkDash v1.5.0 – Start:  cp .env.example .env  →  Werte anpassen  →  docker compose up -d
 # Einrichtungscode für das erste Admin-Konto:  docker compose logs linkdash
 name: linkdash
 
 services:
   linkdash:
     build: .
-    image: ${LINKDASH_IMAGE:-linkdash:1.4.0}
+    image: ${LINKDASH_IMAGE:-linkdash:1.5.0}
     container_name: linkdash
     restart: unless-stopped
     init: true

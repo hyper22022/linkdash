@@ -62,6 +62,7 @@ const CSP = [
   "object-src 'none'", "worker-src 'none'", "manifest-src 'self'",
 ].join('; ');
 const statics = createStatic(path.join(__dirname, 'public'), { indexHeaders: { 'Content-Security-Policy': CSP } });
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'manifest.webmanifest'), 'utf8'));
 const EXT_ORIGIN = /^(chrome-extension|moz-extension|safari-web-extension|ms-browser-extension):\/\/[\w.-]+$/;
 const ICON_PATH = /^\/icons\/([A-Za-z0-9_-]{6,40})\.png$/;
 
@@ -108,6 +109,14 @@ async function handle(req, res) {
     if (p.startsWith('/archive/')) {
       if (crossSite(req)) return sendText(res, 403, 'Fremde Herkunft abgelehnt.');
       return app.archive.serve(req, res, p, currentUser(req));
+    }
+    // App-Manifest: „?mode=browser“ = Verknüpfung, die als normaler Browser-Tab öffnet (Links öffnen dann als neue Tabs)
+    if (p === '/manifest.webmanifest') {
+      const m = { ...MANIFEST };
+      if (url.searchParams.get('mode') === 'browser') { m.display = 'browser'; m.id = '/?mode=browser'; }
+      const body = JSON.stringify(m);
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(body), 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : body);
     }
     if (p === '/linkdash-firefox.xpi' || p === '/linkdash-extension.zip' || p === '/linkdash-extension-firefox.zip') return app.serveExtensionFile(req, res, p);
     return statics.serve(req, res, p, url.search);
