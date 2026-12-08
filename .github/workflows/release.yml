@@ -61,5 +61,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Von Hand auf GitHub angelegte Releases bleiben unverändert.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::notice::Release $GITHUB_REF_NAME existiert bereits – wird nicht verändert."
+            exit 0
+          fi
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[?"v {f=1; next} /^## / && f {exit} f' CHANGELOG.md)
           gh release create "$GITHUB_REF_NAME" --title "LinkDash $GITHUB_REF_NAME" --notes "${notes:-Siehe CHANGELOG.md}"

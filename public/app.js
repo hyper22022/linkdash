@@ -110,9 +110,10 @@
 
   // ================================================================ Zustand
   const S = {
-    status: null, user: null, config: null, boards: [], cur: null, edit: false, need2fa: false, reach: {}, archives: {}, frame: {},
+    status: null, user: null, config: null, boards: [], cur: null, edit: false, need2fa: false, reach: {}, archives: {}, frame: {}, ip: '', ipNote: '', ipMode: '',
   };
   const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
+  const copyText = (t) => navigator.clipboard.writeText(t).then(() => toast('Kopiert'), () => toast('Kopieren nicht möglich', true));
   function displayLinks(g) {
     if (!g.sort || g.sort === 'manual') return g.links;
     if (g.sort === 'new') return [...g.links].sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -127,21 +128,42 @@
   function applyTheme() {
     const st = settings();
     let t = st.theme;
-    if (t === 'system') t = media.matches ? 'light' : 'dark';
+    if (t === 'system') t = media.matches ? 'light' : (st.systemDark === 'amoled' ? 'amoled' : 'dark');
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty('--accent', st.accent);
-    try { localStorage.setItem('ld-theme', st.theme); localStorage.setItem('ld-accent', st.accent); } catch { /* egal */ }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t === 'amoled' ? '#000000' : t === 'light' ? '#f2efe8' : '#101215';
+    try { localStorage.setItem('ld-theme', st.theme); localStorage.setItem('ld-dark', st.systemDark || 'dark'); localStorage.setItem('ld-accent', st.accent); } catch { /* egal */ }
     document.title = S.config ? S.config.appTitle : 'LinkDash';
   }
   media.addEventListener('change', () => { if (S.user && settings().theme === 'system') applyTheme(); });
 
-  const saveSettings = debounce(async (patch) => {
-    try { const r = await api('PUT', '/api/me/settings', patch); S.user.settings = r.user.settings; } catch (e) { toast(e.message, true); }
+  // Änderungen sammeln und gebündelt speichern (schnelle Klicks nacheinander gehen nicht verloren)
+  let pendingSettings = {};
+  const saveSettings = debounce(async () => {
+    const patch = pendingSettings;
+    pendingSettings = {};
+    if (!Object.keys(patch).length) return;
+    try {
+      const r = await api('PUT', '/api/me/settings', patch);
+      const local = {};
+      for (const k of Object.keys(pendingSettings)) local[k] = S.user.settings[k]; // inzwischen erneut geändert
+      S.user.settings = { ...r.user.settings, ...local };
+    } catch (e) { toast(e.message, true); }
   }, 400);
   function setSetting(patch) {
     Object.assign(S.user.settings, patch);
-    saveSettings({ ...patch, boardOrder: settings().boardOrder });
+    Object.assign(pendingSettings, patch, { boardOrder: settings().boardOrder });
+    saveSettings();
   }
+  // Beim Verlassen/Neuladen noch Offenes sichern
+  window.addEventListener('pagehide', () => {
+    if (!Object.keys(pendingSettings).length) return;
+    try {
+      fetch('/api/me/settings', { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify(pendingSettings) });
+      pendingSettings = {};
+    } catch { /* egal */ }
+  });
 
   // ================================================================ Modale / Menüs
   const stack = [];
@@ -467,18 +489,24 @@
     els.greet = h('h1', { class: 'greet' });
     els.sub = h('div', { class: 'sub' });
     els.search = h('input', { type: 'search', placeholder: 'Links durchsuchen oder im Web suchen …', 'aria-label': 'Suche', autocomplete: 'off', spellcheck: 'false' });
+    const narrow = matchMedia('(max-width: 600px)');
+    const setPh = () => { els.search.placeholder = narrow.matches ? 'Links oder Web suchen …' : 'Links durchsuchen oder im Web suchen …'; };
+    setPh();
+    narrow.addEventListener('change', setPh);
     els.results = h('div', { class: 'results', hidden: true });
     els.editBtn = h('button', { class: 'iconbtn', title: 'Bearbeiten (E)', onclick: toggleEdit }, ic('edit'));
     els.main.append(
       h('header', { class: 'top' },
         h('div', { class: 'hello' }, els.greet, els.sub),
-        h('div', { class: 'searchbox' }, ic('search'), els.search, h('span', { class: 'kbd' }, '/'), els.results),
+        els.searchSlot = h('div', { class: 'search-slot' }, h('div', { class: 'searchbox' }, ic('search'), els.search, h('span', { class: 'kbd' }, '/'), els.results)),
         h('div', { class: 'top-actions' }, els.editBtn,
           h('button', { class: 'iconbtn', title: 'Einstellungen', onclick: () => openSettings() }, ic('gear')),
           h('button', { class: 'iconbtn', title: 'Abmelden', onclick: logout }, ic('logout')))),
       els.board = h('section', { class: 'board-area' }));
     setupSearch();
+    applySearchPos();
     tickClock();
+    refreshIp();
     renderRail();
     renderBoard();
   }
@@ -495,7 +523,38 @@
       append(els.sub, [h('b', null, d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })), ' · ',
         d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })]);
     }
+    if (st.showIp && st.showIp !== 'off' && S.ip) {
+      if (els.sub.childNodes.length) els.sub.append(' · ');
+      els.sub.append(h('span', { class: 'ip', title: S.ipNote + ' – klicken zum Kopieren', onclick: () => copyText(S.ip) }, 'IP ', h('b', null, S.ip)));
+    }
   }
+  function applySearchPos() {
+    if (els.searchSlot) els.searchSlot.style.setProperty('--sp', String((settings().searchPos ?? 100) / 100));
+  }
+
+  // Öffentliche IP des Browsers (WAN). „external“: ipify.org liefert immer die öffentliche IPv4;
+  // „server“: so, wie LinkDash bzw. der Reverse-Proxy den Browser sieht (im Heimnetz die lokale Adresse).
+  let ipAt = 0;
+  async function refreshIp(force) {
+    const mode = settings().showIp || 'off';
+    if (mode === 'off') { S.ip = ''; tickClock(); return; }
+    if (!force && Date.now() - ipAt < 5 * 60e3 && S.ipMode === mode) return;
+    ipAt = Date.now();
+    S.ipMode = mode;
+    try {
+      if (mode === 'external') {
+        const r = await fetch('https://api.ipify.org?format=json', { cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+        S.ip = String((await r.json()).ip || '').slice(0, 45);
+        S.ipNote = 'Öffentliche IPv4 (ermittelt über ipify.org)';
+      } else {
+        S.ip = (await api('GET', '/api/me/ip')).ip;
+        S.ipNote = 'Adresse, wie der LinkDash-Server den Browser sieht';
+      }
+    } catch { S.ip = '–'; S.ipNote = 'IP konnte nicht ermittelt werden'; }
+    tickClock();
+  }
+  window.addEventListener('focus', () => refreshIp());
+  window.addEventListener('online', () => refreshIp(true));
   setInterval(tickClock, 10000);
 
   // ---------------------------------------------------------------- Seitenleiste
@@ -504,6 +563,22 @@
   // Aufräumen, auch wenn das gezogene Element inzwischen neu gezeichnet wurde
   document.addEventListener('dragend', () => endDrag(), true);
   document.addEventListener('drop', () => setTimeout(() => { if (drag && drag.type === 'link') endDrag(); }, 0));
+  // App-Installation (Chrome/Edge bieten einen Dialog an, Firefox über das Menü)
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+  window.addEventListener('appinstalled', () => { installPrompt = null; toast('LinkDash wurde als App installiert.'); });
+  function installBox() {
+    if (isStandalone()) return h('p', { class: 'hint' }, '✓ LinkDash läuft gerade als installierte App.');
+    if (installPrompt) {
+      return h('button', { class: 'btn', onclick: async () => { const p = installPrompt; installPrompt = null; p.prompt(); try { await p.userChoice; } catch { /* egal */ } } }, ic('plus'), 'LinkDash als App installieren');
+    }
+    const ff = /Firefox\//.test(navigator.userAgent);
+    return h('p', { class: 'hint' }, isAndroid
+      ? (ff ? 'Firefox: Menü ⋮ → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“.' : 'Browser-Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.')
+      : /iPhone|iPad/i.test(navigator.userAgent) ? 'Safari: Teilen → „Zum Home-Bildschirm“.'
+        : ff ? 'Firefox (Windows): Adressleiste → Symbol „Als Web-App hinzufügen“, sofern verfügbar.' : 'Chrome/Edge: Symbol „App installieren“ rechts in der Adressleiste.');
+  }
+
   // Leiste links (ein-/ausklappbar) oder oben wie eine Taskleiste (mit oder ohne Seitennamen)
   function applyRailLayout() {
     if (!els.rail) return;
@@ -516,18 +591,30 @@
   function renderRail() {
     const rail = clear(els.rail);
     const inbox = S.boards.find((b) => b.kind === 'inbox' && b.own);
-    const own = S.boards.filter((b) => b.own && b !== inbox);
-    const shared = S.boards.filter((b) => !b.own);
+    const own = topBoards().filter((b) => b.own && b !== inbox);
+    const shared = topBoards().filter((b) => !b.own);
+    const fold = new Set(settings().railFold || []);
     rail.append(brand());
-    const item = (b, i) => {
+    const item = (b, i, sub) => {
+      const kids = sub ? [] : childBoards(b);
       const el = h('a', {
-        class: 'board-item' + (b.id === S.cur ? ' active' : ''), href: '#/' + b.id, title: b.name, draggable: 'true',
+        class: 'board-item' + (b.id === S.cur ? ' active' : '') + (sub ? ' sub' : '') + (kids.length ? ' has-kids' : ''), href: '#/' + b.id, title: b.name, draggable: 'true',
         onclick: (e) => { e.preventDefault(); selectBoard(b.id); },
       },
       h('span', { class: 'board-emoji' + (b.icon ? ' has-img' : '') }, b.icon ? h('img', { src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji || (b.name || '?').slice(0, 1).toUpperCase()),
       h('span', { class: 'board-name' }, b.name),
       b.kind === 'inbox' ? (countLinks(b) ? h('span', { class: 'board-count' }, String(countLinks(b))) : null)
-        : !b.own ? h('span', { class: 'board-meta' }, b.ownerName) : (i < 9 ? h('span', { class: 'board-key' }, String(i + 1)) : null));
+        : sub ? null : !b.own ? h('span', { class: 'board-meta' }, b.ownerName) : (i < 9 ? h('span', { class: 'board-key' }, String(i + 1)) : null),
+      kids.length ? h('button', {
+        class: 'board-fold' + (fold.has(b.id) ? ' closed' : ''), type: 'button', title: 'Unterseiten ein-/ausklappen',
+        onclick: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const f = new Set(settings().railFold || []);
+          if (f.has(b.id)) f.delete(b.id); else f.add(b.id);
+          setSetting({ railFold: [...f] });
+          renderRail();
+        },
+      }, ic('down')) : null);
       el.addEventListener('dragstart', (e) => { drag = { type: 'board', id: b.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.name); });
       el.addEventListener('dragend', () => { drag = null; $$('.board-item').forEach((x) => x.classList.remove('drop-target', 'drag-over-top')); });
       el.addEventListener('dragover', (e) => {
@@ -570,18 +657,38 @@
       });
       return el;
     };
+    // Hauptseite mit ihren Unterseiten. Unterseiten sind sichtbar, solange nicht eingeklappt (links)
+    // bzw. wenn die Hauptseite oder eine ihrer Unterseiten gerade offen ist (Leiste oben / Handy).
+    const withKids = (b, i) => {
+      rail.append(item(b, i));
+      const kids = childBoards(b);
+      if (!kids.length) return;
+      const current = b.id === S.cur || kids.some((k) => k.id === S.cur);
+      rail.append(h('div', { class: 'board-children' + (fold.has(b.id) && !current ? ' folded' : '') + (current ? ' current' : '') }, kids.map((k) => item(k, 0, true))));
+    };
     if (inbox) { rail.append(h('div', { class: 'rail-label' }, 'Eingang')); rail.append(item(inbox, 99)); }
     if (own.length) rail.append(h('div', { class: 'rail-label' }, 'Meine Seiten'));
-    own.forEach((b, i) => rail.append(item(b, i)));
+    own.forEach((b, i) => withKids(b, i));
     if (shared.length) rail.append(h('div', { class: 'rail-label' }, 'Geteilt'));
-    shared.forEach((b, i) => rail.append(item(b, own.length + i)));
+    shared.forEach((b, i) => withKids(b, own.length + i));
     rail.append(h('div', { class: 'rail-bottom' },
       h('button', { class: 'iconbtn', title: 'Neue Seite', onclick: () => editBoardMeta(null) }, ic('plus')),
       h('button', { class: 'iconbtn rail-collapse', title: 'Leiste ein-/ausklappen', onclick: () => { setSetting({ railCollapsed: !settings().railCollapsed }); applyRailLayout(); } }, ic('panel'))));
   }
 
   const countLinks = (b) => b.groups.reduce((n, g) => n + g.links.length, 0);
-  const orderedBoards = () => [...S.boards.filter((x) => x.own && x.kind !== 'inbox'), ...S.boards.filter((x) => !x.own)];
+  // Unterseiten: eine Ebene; ist die Hauptseite nicht sichtbar, erscheint die Unterseite als Hauptseite
+  const parentOf = (b) => {
+    const p = b && b.parent ? S.boards.find((x) => x.id === b.parent) : null;
+    return p && p.kind !== 'inbox' && !p.parent ? p : null;
+  };
+  const topBoards = () => S.boards.filter((b) => !parentOf(b));
+  const childBoards = (p) => S.boards.filter((b) => b.kind !== 'inbox' && b.parent === p.id && parentOf(b) === p);
+  const boardLabel = (b) => {
+    const p = parentOf(b);
+    return `${p ? p.name + ' › ' : ''}${b.emoji && !b.icon ? b.emoji + ' ' : ''}${b.name}`;
+  };
+  const orderedBoards = () => [...topBoards().filter((x) => x.own && x.kind !== 'inbox'), ...topBoards().filter((x) => !x.own)];
 
   // Änderungen von außen (z. B. Browser-Erweiterung) beim Zurückkehren übernehmen
   async function syncBoards() {
@@ -640,7 +747,7 @@
     if (st.p) { st.again = true; return st.p; }
     const b = S.boards.find((x) => x.id === id);
     if (!b) return;
-    const payload = { name: b.name, emoji: b.emoji, icon: b.icon || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version };
+    const payload = { name: b.name, emoji: b.emoji, icon: b.icon || '', parent: b.parent || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version };
     st.p = (async () => {
       try {
         const r = await api('PUT', '/api/boards/' + id, payload);
@@ -663,7 +770,7 @@
       if (st.t) {
         clearTimeout(st.t);
         const b = S.boards.find((x) => x.id === id);
-        if (b) fetch('/api/boards/' + id, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify({ name: b.name, emoji: b.emoji, icon: b.icon || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version }) });
+        if (b) fetch('/api/boards/' + id, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify({ name: b.name, emoji: b.emoji, icon: b.icon || '', parent: b.parent || '', columns: b.columns, visibility: b.visibility, groups: b.groups, version: b.version }) });
       }
     }
   });
@@ -680,8 +787,19 @@
   const MODE_LABEL = { tab: 'Neuer Tab', same: 'Gleicher Tab', popup: 'Popup-Fenster', overlay: 'Overlay' };
   const MODE_ICON = { tab: 'tab', same: 'same', popup: 'popup', overlay: 'overlay' };
 
+  // Installierte App (PWA) auf Android: Links an den Browser übergeben statt im App-Fenster zu öffnen
+  const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  function openInBrowser(url) {
+    const u = new URL(url);
+    const pkg = /Firefox\//.test(navigator.userAgent) ? 'package=org.mozilla.firefox;' : '';
+    location.href = `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${u.protocol.slice(0, -1)};action=android.intent.action.VIEW;`
+      + `category=android.intent.category.BROWSABLE;${pkg}S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  }
+
   function openLink(l, mode) {
     mode = mode || effMode(l);
+    if (isAndroid && isStandalone() && settings().pwaBrowser !== false && mode !== 'overlay' && /^https?:/i.test(l.url)) { openInBrowser(l.url); return; }
     if (mode === 'same') { location.href = l.url; return; }
     if (mode === 'popup') {
       const w = Math.min(l.popupW || 1200, screen.availWidth), hh = Math.min(l.popupH || 800, screen.availHeight);
@@ -757,7 +875,9 @@
       return;
     }
     area.append(h('div', { class: 'board-head' },
-      h('h2', null, b.icon ? h('img', { class: 'gicon', src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji ? b.emoji + '  ' : null, b.name),
+      h('h2', null,
+        parentOf(b) ? h('a', { class: 'crumb', href: '#/' + parentOf(b).id, onclick: (e) => { e.preventDefault(); selectBoard(parentOf(b).id); } }, parentOf(b).name, ' › ') : null,
+        b.icon ? h('img', { class: 'gicon', src: `/icons/${b.icon}.png`, alt: '' }) : b.emoji ? b.emoji + '  ' : null, b.name),
       !b.own ? h('span', { class: 'badge' }, `von ${b.ownerName}`) : null,
       b.visibility !== 'private' ? h('span', { class: 'badge acc' }, b.visibility === 'shared' ? 'geteilt · lesen' : 'geteilt · bearbeiten') : null,
       h('div', { class: 'line' }),
@@ -769,6 +889,7 @@
         h('span', { class: 'hint' }, 'Links jederzeit ziehbar · über einer Seite links kurz halten = Seite öffnen · rechten Gruppenrand ziehen = Breite'),
         h('button', { class: 'btn small', onclick: () => editGroup(b, null) }, ic('plus'), 'Gruppe'),
         h('button', { class: 'btn small', onclick: () => autoIcons(b) }, ic('wand'), 'Fehlende Icons'),
+        b.kind !== 'inbox' && !parentOf(b) ? h('button', { class: 'btn small', title: 'Unterseite dieser Seite anlegen', onclick: () => editBoardMeta(null, { parent: b.id }) }, ic('plus'), 'Unterseite') : null,
         h('button', { class: 'btn small', onclick: () => editBoardMeta(b) }, ic('gear'), 'Seite'),
         h('button', { class: 'btn small primary', onclick: toggleEdit }, ic('check'), 'Fertig')));
     }
@@ -1097,7 +1218,7 @@
 
   function moveLinkDlg(b, g, l) {
     const targets = S.boards.filter((x) => x.canEdit);
-    const label = (x) => `${x.emoji ? x.emoji + ' ' : ''}${x.name}${x.kind === 'inbox' ? ' (Eingang)' : ''}`;
+    const label = (x) => `${boardLabel(x)}${x.kind === 'inbox' ? ' (Eingang)' : ''}`;
     const others = (x) => x.groups.filter((xg) => xg.id !== g.id);
     const boardSel = h('select', null, targets.map((x) => h('option', { value: x.id }, label(x))));
     const groupSel = h('select');
@@ -1345,18 +1466,30 @@
     '🍕', '🏋️', '⚽', '❤️', '👪', '🐶', '🌱', '🌙', '☀️', '🔥', '💬', '✉️', '📞', '🎓', '🏥', '🏦',
   ];
 
-  function editBoardMeta(b) {
+  function editBoardMeta(b, preset = {}) {
     const isNew = !b;
-    const data = isNew ? { name: '', emoji: '', icon: '', visibility: 'private', columns: 0 } : { name: b.name, emoji: b.emoji, icon: b.icon || '', visibility: b.visibility, columns: b.columns || 0 };
+    const data = isNew ? { name: '', emoji: '', icon: '', visibility: 'private', columns: 0, parent: preset.parent || '' }
+      : { name: b.name, emoji: b.emoji, icon: b.icon || '', visibility: b.visibility, columns: b.columns || 0, parent: (parentOf(b) && b.parent) || '' };
     const name = h('input', { type: 'text', value: data.name, placeholder: 'z. B. Server, Medien, Arbeit', maxlength: 60, autofocus: true });
     const iconPick = iconPicker(data);
     const cols = h('select', null, [['0', 'Automatisch'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']].map(([v, t]) => h('option', { value: v, selected: String(data.columns) === v }, t)));
     let vis = data.visibility;
     const canManage = isNew || b.canManage;
+    // Unterseite von … (eine Ebene: Hauptseiten ohne eigene Oberseite; Seiten mit Unterseiten bleiben Hauptseiten)
+    let parentSel = null;
+    let parentField = null;
+    if (canManage && !(b && b.kind === 'inbox')) {
+      const hasKids = b && childBoards(b).length > 0;
+      parentSel = h('select', { disabled: hasKids },
+        h('option', { value: '' }, '– keine (Hauptseite) –'),
+        topBoards().filter((x) => x.kind !== 'inbox' && (!b || x.id !== b.id)).map((x) => h('option', { value: x.id, selected: data.parent === x.id }, `${x.emoji && !x.icon ? x.emoji + ' ' : ''}${x.name}${x.own ? '' : ` (von ${x.ownerName})`}`)));
+      parentField = field('Unterseite von', parentSel, hasKids ? 'Diese Seite hat selbst Unterseiten und bleibt deshalb eine Hauptseite.' : 'Unterseiten erscheinen in der Leiste eingerückt unter ihrer Hauptseite.');
+    }
     const body = h('div', null,
       field('Name', name),
       field('Symbol', iconPick.el, 'Erscheint in der Seitenleiste und über der Seite. Ohne Symbol wird der Anfangsbuchstabe gezeigt.'),
       field('Spalten', cols, 'Automatisch passt sich der Fensterbreite an.'),
+      parentField,
       canManage ? field('Sichtbarkeit', seg([['private', 'Privat'], ['shared', 'Geteilt · lesen'], ['shared-edit', 'Geteilt · bearbeiten']], vis, (v) => { vis = v; }),
         'Geteilte Seiten sehen alle Benutzer. „bearbeiten“ erlaubt allen, Links zu ändern.') : null);
     const m = openModal({
@@ -1368,6 +1501,7 @@
             try {
               await api('DELETE', '/api/boards/' + b.id);
               S.boards = S.boards.filter((x) => x.id !== b.id);
+              S.boards.forEach((x) => { if (x.parent === b.id) x.parent = ''; });
               m.close();
               S.edit = false;
               S.cur = S.boards[0] ? S.boards[0].id : null;
@@ -1381,6 +1515,7 @@
             try { await iconPick.commit(); } catch (e) { toast('Symbol konnte nicht gespeichert werden: ' + e.message, true); }
             const patch = { name: name.value.trim() || 'Neue Seite', emoji: data.emoji || '', icon: data.icon || '', columns: parseInt(cols.value, 10) };
             if (canManage) patch.visibility = vis;
+            if (parentSel && !parentSel.disabled) patch.parent = parentSel.value;
             try {
               if (isNew) {
                 const nb = await api('POST', '/api/boards', patch);
@@ -1921,15 +2056,34 @@
       const c = h('input', { type: 'checkbox', checked: !!st[key], onchange: () => { setSetting({ [key]: c.checked }); tickClock(); } });
       return h('label', { class: 'check' }, c, label);
     };
+    const sysDark = field('Bei dunklem System', seg([['dark', 'Dunkel'], ['amoled', 'AMOLED (Schwarz)']], st.systemDark || 'dark', (v) => { setSetting({ systemDark: v }); applyTheme(); }),
+      'Folgt dem Hell/Dunkel-Modus des Geräts und nutzt im Dunkelmodus diese Variante.');
+    const syncSysDark = () => { sysDark.hidden = settings().theme !== 'system'; };
+    syncSysDark();
+    const spVal = h('span', { class: 'hint' });
+    const spRange = h('input', { type: 'range', min: 0, max: 100, step: 1, value: st.searchPos ?? 100, style: { flex: 1 } });
+    const setSp = (v) => { spRange.value = v; spVal.textContent = v + ' %'; setSetting({ searchPos: Number(v) }); applySearchPos(); };
+    spRange.addEventListener('input', () => setSp(spRange.value));
+    spVal.textContent = (st.searchPos ?? 100) + ' %';
+    const searchPosField = field('Position des Suchfelds', h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'btn small', onclick: () => setSp(0) }, 'Links'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => setSp(50) }, 'Mitte'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => setSp(100) }, 'Rechts'),
+      spRange, spVal), 'Frei verschiebbar zwischen Begrüßung und den Symbolen. Auf dem Handy nimmt das Suchfeld die ganze Breite ein.');
+    const ipField = field('Eigene IP-Adresse anzeigen', seg([['off', 'Aus'], ['external', 'Öffentliche IPv4'], ['server', 'Wie vom Server gesehen']], st.showIp || 'off', (v) => { setSetting({ showIp: v }); refreshIp(true); }),
+      '„Öffentliche IPv4“ fragt ipify.org nach der WAN-Adresse dieses Geräts (Anfrage direkt vom Browser). „Wie vom Server gesehen“ kommt ohne Drittanbieter aus, zeigt im Heimnetz aber die lokale Adresse und je nach Anschluss eine IPv6.');
     const labelsBox = h('input', { type: 'checkbox', checked: st.railLabels !== false, onchange: (e) => { setSetting({ railLabels: e.target.checked }); applyRailLayout(); } });
     const railLabels = h('label', { class: 'check' }, labelsBox, 'Seitennamen in der oberen Leiste anzeigen');
     const syncLabels = () => { const top = settings().railPos === 'top'; labelsBox.disabled = !top; railLabels.classList.toggle('disabled', !top); };
     const railPos = seg([['left', 'Links'], ['top', 'Oben (Taskleiste)']], st.railPos || 'left', (v) => { setSetting({ railPos: v }); applyRailLayout(); syncLabels(); });
     syncLabels();
     append(el, [
-      field('Farbschema', seg([['dark', 'Dunkel'], ['light', 'Hell'], ['system', 'System']], st.theme, (v) => { setSetting({ theme: v }); applyTheme(); })),
+      field('Farbschema', seg([['dark', 'Dunkel'], ['amoled', 'AMOLED (Schwarz)'], ['light', 'Hell'], ['system', 'System']], st.theme, (v) => { setSetting({ theme: v }); applyTheme(); syncSysDark(); })),
+      sysDark,
       field('Akzentfarbe', sw),
       field('Kachelgröße', seg([['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']], st.tileSize, (v) => { setSetting({ tileSize: v }); renderBoard(); })),
+      searchPosField,
+      ipField,
       field('Seitenleiste', railPos, 'Oben erscheint die Leiste wie eine Taskleiste über dem Dashboard.'),
       railLabels,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.railNumbers !== false, onchange: (e) => { setSetting({ railNumbers: e.target.checked }); applyRailLayout(); } }),
@@ -1950,7 +2104,7 @@
     });
     const start = h('select', { onchange: () => setSetting({ startBoard: start.value }) },
       h('option', { value: '' }, 'Zuletzt geöffnete Seite'),
-      S.boards.map((b) => h('option', { value: b.id, selected: st.startBoard === b.id }, `${b.emoji ? b.emoji + ' ' : ''}${b.name}${b.own ? '' : ` (von ${b.ownerName})`}`)));
+      S.boards.map((b) => h('option', { value: b.id, selected: st.startBoard === b.id }, `${boardLabel(b)}${b.own ? '' : ` (von ${b.ownerName})`}`)));
     append(el, [
       field('Startseite', start, 'Diese Seite erscheint beim Öffnen von LinkDash. Beim Neuladen bleibt die gerade angezeigte Seite offen.'),
       field('Wenn eine Seite kein Overlay erlaubt', seg([['tab', 'Neuer Tab'], ['popup', 'Popup-Fenster']], st.overlayFallback || 'tab', (v) => setSetting({ overlayFallback: v })),
@@ -1960,6 +2114,10 @@
       field('Standard beim Öffnen von Links', seg([['tab', 'Neuer Tab'], ['same', 'Gleicher Tab'], ['popup', 'Popup-Fenster'], ['overlay', 'Overlay']], st.openMode, (v) => { setSetting({ openMode: v }); renderBoard(); }),
         'Gilt für alle Links mit „Standard“. Jeder Link kann das einzeln überschreiben. Strg+Klick/Mittelklick öffnet immer im Hintergrund-Tab; Rechtsklick bietet alle Varianten.'),
       field('Websuche', se, h('span', null, 'Vorlagen: ', presets.map(([n, u], i) => [i ? ' · ' : '', h('a', { href: '#', onclick: (e) => { e.preventDefault(); se.value = u; setSetting({ searchEngine: u }); } }, n)]))),
+      h('div', { class: 'section' }, h('h4', null, 'Als App (Handy/PC)'),
+        installBox(),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.pwaBrowser !== false, onchange: (e) => setSetting({ pwaBrowser: e.target.checked }) }),
+          'Android: In der installierten App Links im Browser öffnen (Firefox: als neuer Tab) statt im App-Fenster')),
       h('div', { class: 'section' }, h('h4', null, 'Tastenkürzel'),
         h('table', { class: 'list' }, [
           ['/', 'Suche fokussieren (oder einfach lostippen)'], ['1 – 9', 'Seite wechseln'], ['E', 'Bearbeiten ein/aus'], ['Esc', 'Schließen / Bearbeiten beenden'],

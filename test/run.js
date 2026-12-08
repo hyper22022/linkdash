@@ -465,6 +465,23 @@ async function step(name, fn) {
       const after = (await admin.get('/api/boards')).data.filter((b) => b.own).length;
       assert.strictEqual(after, before + ex.data.boards.filter((b) => b.kind !== 'inbox').length);
     });
+    await step('Unterseiten: eine Ebene, Löschen der Hauptseite löst sie', async () => {
+      const top = (await admin.post('/api/boards', { name: 'Gaming' })).data;
+      const kid = (await admin.post('/api/boards', { name: 'Diablo 4', parent: top.id })).data;
+      assert.strictEqual(kid.parent, top.id);
+      const deep = await admin.post('/api/boards', { name: 'Zu tief', parent: kid.id });
+      assert.strictEqual(deep.status, 400);
+      const self = await admin.put('/api/boards/' + top.id, { parent: kid.id });
+      assert.strictEqual(self.status, 400); // hat Unterseiten
+      const inbox = (await admin.get('/api/boards')).data.find((x) => x.kind === 'inbox');
+      assert.strictEqual((await admin.put('/api/boards/' + kid.id, { parent: inbox.id })).status, 400);
+      const info = (await admin.get('/api/boards')).data.find((x) => x.id === kid.id);
+      assert.strictEqual(info.parent, top.id);
+      await admin.del('/api/boards/' + top.id);
+      const after = (await admin.get('/api/boards')).data.find((x) => x.id === kid.id);
+      assert.strictEqual(after.parent, '');
+      await admin.del('/api/boards/' + kid.id);
+    });
     await step('Login-Sperre nach vielen Fehlversuchen', async () => {
       const c = new Client();
       let last;

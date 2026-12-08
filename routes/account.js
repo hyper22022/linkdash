@@ -8,6 +8,9 @@ module.exports = function accountRoutes(app) {
   const M15 = 15 * 60e3;
   const ipOf = (c) => sessions.clientIp(c.req);
 
+  // IP, wie der Server (bzw. der Reverse-Proxy) den Browser sieht
+  route('GET', '/api/me/ip', (c) => ({ ip: String(ipOf(c) || '').replace(/^::ffff:/, '') }));
+
   async function requirePassword(c, pw) {
     if (limiter.hit('reauth:' + c.user.id, 10, M15)) fail(429, 'Zu viele Versuche.');
     if (!(await sec.verifyPassword(typeof pw === 'string' ? pw.slice(0, 256) : '', c.user.passHash))) {

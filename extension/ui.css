@@ -47,3 +47,7 @@ button[disabled] { opacity: .55; cursor: default; }
 [hidden] { display: none !important; }
 h1 { font-size: 20px; margin: 0 0 4px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 16px 0; }
+
+button.link { background: none; border: 0; padding: 0; color: var(--acc); font-size: 12px; cursor: pointer; }
+button.link:disabled { color: var(--ink3); cursor: default; }
+.deftarget { margin: -4px 0 8px; }

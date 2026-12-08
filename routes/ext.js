@@ -73,7 +73,7 @@ module.exports = function extRoutes(app) {
     return {
       user: c.user.displayName || c.user.username, appTitle: db().config.appTitle, version: cfg.version,
       inbox: inbox.id, archiveDefault: !!(c.user.settings && c.user.settings.archiveDefault),
-      boards: boards.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, inbox: b.kind === 'inbox', groups: b.groups.map((g) => ({ id: g.id, title: g.title || 'Ohne Titel' })) })),
+      boards: boards.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, parent: b.parent || '', inbox: b.kind === 'inbox', groups: b.groups.map((g) => ({ id: g.id, title: g.title || 'Ohne Titel' })) })),
       tags: [...tags].sort(),
     };
   });

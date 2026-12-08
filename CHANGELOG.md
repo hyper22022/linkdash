@@ -5,9 +5,16 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 ## [1.3.0] – 2026-12-08
 
 ### Neu
+- Farbschema **AMOLED** (echtes Schwarz). Bei „System“ wählbar, ob im Dunkelmodus „Dunkel“ oder „AMOLED“ verwendet wird.
+- Optional die **eigene IP-Adresse** neben Uhrzeit und Datum: öffentliche IPv4 (über ipify.org, direkt vom Browser abgefragt) oder so, wie der Server den Browser sieht (*Einstellungen → Darstellung*). Klick kopiert die Adresse.
+- **Suchfeld frei positionierbar** (links, Mitte, rechts oder per Schieberegler); auf dem Handy steht es in einer Zeile mit den Symbolen.
 - Seitenleiste wahlweise oben wie eine Taskleiste – mit Seitennamen oder nur mit Icons (*Einstellungen → Darstellung*).
 - Zahlen in der Leiste (Tastenkürzel 1–9, Anzahl im Eingang) lassen sich ausblenden.
 - Feste Startseite: Beim Öffnen erscheint die gewählte Seite statt der zuletzt geöffneten (*Einstellungen → Verhalten*). „Zuletzt geöffnete Seite“ bleibt als Option.
+- **Unterseiten**: Seiten lassen sich einer Hauptseite unterordnen (z. B. Gaming › Diablo 4). Links eingerückt und einklappbar, in der oberen Leiste und auf dem Handy erscheinen sie neben der geöffneten Hauptseite. Anlegen über „Unterseite“ im Bearbeiten-Modus oder „Unterseite von“ in den Seiten-Einstellungen.
+- **Als App installierbar** (PWA) mit eigenem Symbol für Startbildschirm und Taskleiste; Hinweis bzw. Button unter *Einstellungen → Verhalten*.
+- Android: In der installierten App öffnen Links im Browser (Firefox: als neuer Tab) statt im App-Fenster – abschaltbar.
+- Browser-Erweiterung: **Standard-Ziel** für neue Links („Als Standard-Ziel merken“ im Popup oder in den Erweiterungs-Einstellungen); gilt auch für das Rechtsklick-Menü. Unterseiten erscheinen als „Hauptseite › Unterseite“.
 - Seiten-Symbole für die Leiste: große Emoji-Auswahl, Icons aus den Bibliotheken, eigene Datei, Bild-URL oder ein kopiertes Bild per Strg+V.
 - Gruppen können neben der Farbe ein **Icon** bekommen: Emoji, aus den Icon-Bibliotheken (Dashboard Icons, selfh.st, Simple Icons), eigene Datei oder Bild-URL. Wird beim Export/Import mitgenommen.
 - Rechtsklickmenü eines Links: **Umbenennen** und **Verschieben …** (Zielseite und -gruppe wählen; auf leeren Seiten wird die Gruppe „Links“ angelegt).
@@ -16,6 +23,8 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 - Die Firefox-Erweiterung trägt beim Signieren genau die Versionsnummer von LinkDash (z. B. 1.3.0) statt einer angehängten Build-Nummer. Ist eine Version schon signiert, macht `tools/sign-firefox.js` nichts; kennt Mozilla die Version bereits, erklärt das Skript, wo die signierte Datei zu holen ist.
 
 ### Behoben
+- Mehrere schnell nacheinander geänderte Einstellungen wurden nicht alle gespeichert.
+- Handy: Listen mit mehreren Links pro Zeile werden auf schmalen Bildschirmen automatisch einspaltig, damit die Namen lesbar bleiben.
 - Browser-Erweiterung: Seiten ohne Gruppe (z. B. frisch angelegte) fehlten in der Zielauswahl. Sie werden jetzt angeboten; beim Speichern legt LinkDash dort die Gruppe „Links“ an. Für Firefox neu signieren.
 
 ## [1.2.0] – 2026-12-07

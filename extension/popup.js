@@ -42,16 +42,19 @@ async function init() {
     ]);
     status('');
     const sel = $('target');
-    info.boards.forEach((b) => {
-      if (b.inbox) { sel.add(new Option(`📥 ${b.name} (Eingang)`, '')); return; }
-      const og = document.createElement('optgroup');
-      og.label = `${b.emoji ? b.emoji + ' ' : ''}${b.name}`;
-      b.groups.forEach((g) => og.appendChild(new Option(g.title, b.id + '|' + g.id)));
-      // Seiten ohne Gruppe trotzdem anbieten – der Server legt dann eine Gruppe an.
-      if (!b.groups.length) og.appendChild(new Option('➕ Neue Gruppe „Links“', b.id + '|'));
-      sel.appendChild(og);
-    });
-    sel.value = '';
+    LD.fillTargets(sel, info.boards);
+    let def = LD.hasOption(sel, cfg.defaultTarget) ? cfg.defaultTarget : '';
+    sel.value = def;
+    const mk = $('mkDefault');
+    const updDefault = () => {
+      const isDef = sel.value === def;
+      mk.textContent = isDef ? '★ Standard-Ziel' : '☆ Als Standard-Ziel merken';
+      mk.disabled = isDef;
+    };
+    sel.addEventListener('change', updDefault);
+    mk.onclick = async () => { def = sel.value; await B.storage.local.set({ defaultTarget: def }); updDefault(); };
+    mk.hidden = false;
+    updDefault();
     const dl = $('taglist');
     info.tags.forEach((t) => dl.appendChild(new Option(t)));
     if (look.found.length) {

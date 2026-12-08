@@ -40,13 +40,19 @@
       <div class="row"><span class="grow"></span><button type="submit" class="primary" id="submit">Verbinden</button></div>
     </form>
   </div>
+  <div class="card" id="defCard" hidden>
+    <label>Standard-Ziel für neue Links
+      <select id="defTarget"></select>
+    </label>
+    <p class="hint">Gilt im Popup und beim Speichern über das Rechtsklick-Menü. Im Popup lässt sich das Ziel auch mit „Als Standard-Ziel merken“ festlegen.</p>
+  </div>
   <div class="card">
     <b>Bedienung</b>
     <ul class="hint" style="font-size:13px;line-height:1.6;padding-left:18px">
       <li>Desktop: Symbol in der Symbolleiste (oder <b>Alt+Shift+S</b>) – Seite mit Titel, Beschreibung, Schlagwörtern speichern.</li>
       <li>Desktop: Rechtsklick auf Seite oder Link → „… in LinkDash speichern“.</li>
       <li>Android: Menü (⋮) → Erweiterungen → LinkDash.</li>
-      <li>Neue Links landen im Eingang <b>Unsortiert</b>.</li>
+      <li>Neue Links landen im Standard-Ziel (anfangs der Eingang <b>Unsortiert</b>).</li>
     </ul>
   </div>
   <script src="shared.js"></script>

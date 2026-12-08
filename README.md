@@ -10,13 +10,14 @@ LinkDash ist ein selbst gehostetes Dashboard für Links und Lesezeichen: Seiten 
 
 ## Funktionen
 
-- **Seiten und Gruppen:** Kacheln, kompakte Liste, Liste mit Beschreibung oder nur Icons; Breite automatisch nach Inhalt oder per Ziehen; Sortierung manuell, A–Z, Z–A oder „Neueste zuerst“.
+- **Seiten, Unterseiten und Gruppen:** Leiste links oder oben, Unterseiten (z. B. Gaming › Diablo 4), Symbole als Emoji, Icon oder eigenes Bild; Kacheln, kompakte Liste, Liste mit Beschreibung oder nur Icons; Breite automatisch nach Inhalt oder per Ziehen; Sortierung manuell, A–Z, Z–A oder „Neueste zuerst“.
 - **Links verwalten:** Drag & Drop zwischen Gruppen und Seiten (kurz über einer Seite halten öffnet sie), Rechtsklick-Menü, Löschen mit „Rückgängig“, Schlagwörter, Suche (`/`, `#schlagwort`).
 - **Öffnen:** neuer Tab, gleicher Tab, Popup-Fenster oder Overlay. Seiten, die keine Einbettung erlauben, werden erkannt und automatisch anders geöffnet.
 - **Icons:** automatisch per Name aus *Dashboard Icons*, *selfh.st* und *Simple Icons* (über jsDelivr), sonst das Website-Icon; außerdem Datei, Bild-URL, Buchstabe oder Emoji. Alles wird verkleinert und lokal gespeichert.
 - **Erreichbarkeit:** grüner, gelber oder roter Punkt hinter dem Namen (Prüfung durch den Server).
 - **Lesezeichen und Archiv:** Eingang „Unsortiert“, Archivkopien von Seiten (statisch, ohne Skripte, mit eingebetteten Bildern und Schriften), optional mit Screenshot. Import aus Browser-Lesezeichen (HTML), Linkwarden (JSON) und LinkDash-Export.
 - **Browser-Erweiterung:** Seite oder Link speichern, Schlagwörter, Zielseite, Archiv. Kopplung mit 6-stelligem Code.
+- **Als App installierbar** (PWA) auf Handy und PC.
 - **Benutzer und Sicherheit:** Rollen Admin/Benutzer, private oder geteilte Seiten, TOTP-2FA (auf Wunsch Pflicht), Wiederherstellungscodes, Sitzungsübersicht.
 
 ## Schnellstart mit Docker Compose

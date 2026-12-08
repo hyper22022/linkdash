@@ -57,7 +57,7 @@ for (const name of ['auth', 'account', 'boards', 'media', 'archive', 'ext', 'adm
 
 // ---------------------------------------------------------------- HTTP
 const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self'",
+  "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self' https://api.ipify.org",
   "font-src 'self'", "frame-src http: https:", "frame-ancestors 'self'", "base-uri 'none'", "form-action 'self'",
   "object-src 'none'", "worker-src 'none'", "manifest-src 'self'",
 ].join('; ');

@@ -4,13 +4,39 @@ var B = globalThis.browser || globalThis.chrome;
 
 var LD = {
   async config() {
-    const c = await B.storage.local.get(['server', 'token', 'archiveDefault', 'shotDefault']);
+    const c = await B.storage.local.get(['server', 'token', 'archiveDefault', 'shotDefault', 'defaultTarget']);
     return {
       server: String(c.server || '').trim().replace(/\/+$/, ''),
       token: String(c.token || '').trim(),
       archiveDefault: !!c.archiveDefault,
       shotDefault: c.shotDefault !== false,
+      defaultTarget: String(c.defaultTarget || ''), // '' = Eingang, sonst "seitenId|gruppenId"
     };
+  },
+
+  /** Zielauswahl füllen: Eingang, dann Seiten (Unterseiten direkt unter ihrer Oberseite) mit ihren Gruppen. */
+  fillTargets(sel, boards) {
+    while (sel.firstChild) sel.firstChild.remove();
+    const byId = new Map(boards.map((b) => [b.id, b]));
+    const top = boards.filter((b) => !b.parent || !byId.has(b.parent));
+    const ordered = [];
+    top.forEach((b) => { ordered.push(b); boards.filter((x) => x.parent === b.id).forEach((x) => ordered.push(x)); });
+    ordered.forEach((b) => {
+      if (b.inbox) { sel.add(new Option(`📥 ${b.name} (Eingang)`, '')); return; }
+      const og = document.createElement('optgroup');
+      const parent = b.parent && byId.get(b.parent);
+      og.label = `${parent ? parent.name + ' › ' : ''}${b.emoji ? b.emoji + ' ' : ''}${b.name}`;
+      b.groups.forEach((g) => og.appendChild(new Option(g.title, b.id + '|' + g.id)));
+      // Seiten ohne Gruppe trotzdem anbieten – der Server legt dann eine Gruppe an.
+      if (!b.groups.length) og.appendChild(new Option(`➕ ${b.name}: neue Gruppe „Links“`, b.id + '|'));
+      sel.appendChild(og);
+    });
+    if (!sel.querySelector('option[value=""]')) sel.insertBefore(new Option('📥 Unsortiert (Eingang)', ''), sel.firstChild);
+  },
+
+  /** Gibt es diesen Wert in der Auswahl? */
+  hasOption(sel, value) {
+    return Array.from(sel.options).some((o) => o.value === value);
   },
 
   async api(path, opts = {}) {

@@ -20,12 +20,17 @@ $('tabToken').onclick = () => setMode('token');
 
 async function showConnected() {
   const c = await LD.config();
-  if (!c.server || !c.token) { $('connected').hidden = true; return; }
+  if (!c.server || !c.token) { $('connected').hidden = true; $('defCard').hidden = true; return; }
   $('connected').hidden = false;
   $('connInfo').textContent = 'Prüfe Verbindung …';
   try {
     const info = await LD.api('/api/ext/info');
     $('connInfo').textContent = `✓ Verbunden mit „${info.appTitle}“ (${c.server}) als ${info.user}.`;
+    const sel = $('defTarget');
+    LD.fillTargets(sel, info.boards);
+    sel.value = LD.hasOption(sel, c.defaultTarget) ? c.defaultTarget : '';
+    sel.onchange = () => B.storage.local.set({ defaultTarget: sel.value });
+    $('defCard').hidden = false;
   } catch (e) {
     $('connInfo').textContent = `⚠ ${c.server}: ${e.message}`;
   }

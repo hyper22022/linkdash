@@ -45,7 +45,13 @@ if (B.contextMenus) B.contextMenus.onClicked.addListener(async (info, tab) => {
         if (cfg.shotDefault) body.screenshot = await LD.screenshot(tab.windowId);
       }
     }
-    const r = await LD.api('/api/ext/save', { method: 'POST', body });
+    const [board, group] = cfg.defaultTarget.split('|');
+    let r;
+    if (board) {
+      try { r = await LD.api('/api/ext/save', { method: 'POST', body: { ...body, board, group: group || undefined } }); }
+      catch (e) { if (!/nicht gefunden|Berechtigung/i.test(e.message)) throw e; } // Standard-Ziel weg → Eingang
+    }
+    if (!r) r = await LD.api('/api/ext/save', { method: 'POST', body });
     badge('✓', '#2f8f51', `Gespeichert in „${r.board}“`);
   } catch (e) {
     badge('!', '#c4402f', 'LinkDash: ' + e.message);

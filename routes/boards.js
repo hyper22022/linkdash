@@ -15,6 +15,19 @@ module.exports = function boardRoutes(app) {
   app.getBoard = getBoard;
   const touch = (b) => { b.version = (b.version || 1) + 1; b.updated = Date.now(); };
 
+  // Unterseiten: genau eine Ebene. Liefert die geprüfte ID der übergeordneten Seite ('' = Hauptseite).
+  function checkParent(c, b, pid) {
+    pid = model.str(pid, 40);
+    if (!pid) return '';
+    const p = db().boards.find((x) => x.id === pid);
+    if (!p || !model.canView(c.user, p)) fail(400, 'Übergeordnete Seite nicht gefunden.');
+    if (b && p.id === b.id) fail(400, 'Eine Seite kann nicht ihre eigene Unterseite sein.');
+    if ((b && b.kind === 'inbox') || p.kind === 'inbox') fail(400, 'Der Eingang hat keine Unterseiten.');
+    if (p.parent) fail(400, 'Unterseiten können keine eigenen Unterseiten haben.');
+    if (b && db().boards.some((x) => x.parent === b.id)) fail(400, 'Diese Seite hat eigene Unterseiten und kann deshalb keine Unterseite werden.');
+    return p.id;
+  }
+
   route('GET', '/api/bootstrap', (c) => {
     const need2fa = db().config.enforce2fa && !c.user.totp.enabled;
     if (!need2fa) model.ensureInbox(c.user);
@@ -34,7 +47,9 @@ module.exports = function boardRoutes(app) {
   route('POST', '/api/boards', { limit: 8 * MB }, (c) => {
     if (db().boards.filter((b) => b.ownerId === c.user.id).length >= 200) fail(400, 'Zu viele Seiten.');
     const order = model.visibleBoards(c.user).map((x) => x.id);
+    const parent = checkParent(c, null, c.body.parent);
     const b = model.createBoard(c.user.id, { name: c.body.name, emoji: c.body.emoji, icon: c.body.icon, columns: c.body.columns, visibility: c.body.visibility, groups: c.body.groups });
+    b.parent = parent;
     c.user.settings = model.cleanSettings({ boardOrder: [...order, b.id] }, c.user.settings);
     store.save();
     return model.boardForUser(c.user, b);
@@ -49,6 +64,10 @@ module.exports = function boardRoutes(app) {
     const meta = {};
     for (const k of ['name', 'emoji', 'icon', 'columns']) if (k in c.body) meta[k] = c.body[k];
     if ('visibility' in c.body && model.canManage(c.user, b)) meta.visibility = c.body.visibility;
+    if ('parent' in c.body && (c.body.parent || '') !== (b.parent || '')) {
+      if (!model.canManage(c.user, b)) fail(403, 'Nur Eigentümer oder Admin können die Seite verschieben.');
+      b.parent = checkParent(c, b, c.body.parent);
+    }
     model.cleanBoardMeta(meta, b);
     if (Array.isArray(c.body.groups)) {
       b.groups = model.cleanGroups(c.body.groups);
@@ -64,6 +83,7 @@ module.exports = function boardRoutes(app) {
     if (!model.canManage(c.user, b)) fail(403, 'Nur Eigentümer oder Admin können die Seite löschen.');
     if (b.kind === 'inbox') fail(400, 'Der Eingang „Unsortiert“ kann nicht gelöscht werden.');
     db().boards = db().boards.filter((x) => x !== b);
+    for (const x of db().boards) if (x.parent === b.id) { x.parent = ''; touch(x); } // Unterseiten werden Hauptseiten
     store.save();
     return { ok: true };
   });
@@ -122,6 +142,8 @@ module.exports = function boardRoutes(app) {
       ...g, id: undefined, icon: iconMap[g.icon] || '', links: (Array.isArray(g.links) ? g.links : []).map((l) => ({ ...l, id: undefined, icon: iconMap[l.icon] || '' })),
     }));
     const created = [];
+    const idMap = {};
+    const parents = [];
     for (const raw of d.boards.slice(0, 100)) {
       if (!raw || typeof raw !== 'object') continue;
       if (raw.kind === 'inbox') { // Eingang: Links in den eigenen Eingang übernehmen
@@ -131,7 +153,14 @@ module.exports = function boardRoutes(app) {
         touch(inbox);
         continue;
       }
-      created.push(model.createBoard(c.user.id, { name: raw.name || 'Import', emoji: raw.emoji, icon: iconMap[raw.icon] || '', columns: raw.columns, groups: remap(raw.groups) }).id);
+      const nb = model.createBoard(c.user.id, { name: raw.name || 'Import', emoji: raw.emoji, icon: iconMap[raw.icon] || '', columns: raw.columns, groups: remap(raw.groups) });
+      created.push(nb.id);
+      idMap[raw.id] = nb;
+      if (raw.parent) parents.push([nb, raw.parent]);
+    }
+    for (const [nb, oldParent] of parents) {
+      const p = idMap[oldParent];
+      if (p && !p.parent && p !== nb) nb.parent = p.id;
     }
     c.user.settings = model.cleanSettings({ boardOrder: [...order, ...created] }, c.user.settings);
     store.save();

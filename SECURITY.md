@@ -26,6 +26,7 @@ Unterstützt wird jeweils die neueste Version.
 
 ### Webanwendung
 - CSRF: schreibende Anfragen brauchen den Header `X-LinkDash`, eine passende `Origin` und werden bei `Sec-Fetch-Site: cross-site` abgewiesen.
+- Der Browser verbindet sich nur mit dem eigenen Server; einzige Ausnahme ist `api.ipify.org`, und nur wenn die Anzeige der öffentlichen IP eingeschaltet ist (standardmäßig aus).
 - Content-Security-Policy ohne `unsafe-inline` für Skripte und Styles, `frame-ancestors 'self'`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy`, HSTS bei HTTPS.
 - Alle Eingaben werden serverseitig geprüft und bereinigt; gefährliche URL-Schemata (`javascript:`, `data:` …) werden abgelehnt. Die Oberfläche setzt Inhalte nur als Text ein.
 - Seiten-Rechte: privat, geteilt (lesen) oder geteilt (bearbeiten); Link-IDs sind global eindeutig, damit keine fremden Archive erreichbar sind.
