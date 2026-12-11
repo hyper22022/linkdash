@@ -49,7 +49,7 @@ Unterstützt wird jeweils die neueste Version.
 - Zugriff nur für angemeldete Benutzer mit Leserecht auf den Link.
 
 ### Browser-Erweiterung
-- Zugangstoken (256 Bit) je Gerät, nur als Hash gespeichert, nur für die Erweiterungs-Endpunkte gültig, jederzeit widerrufbar.
+- Zugangstoken (256 Bit) je Gerät, nur als Hash gespeichert, nur für die Erweiterungs-Endpunkte gültig, jederzeit widerrufbar. Die Wear-OS-App erhält einen Lese-Zugang: Er wird bei jeder nicht lesenden Anfrage (alles außer GET) abgewiesen.
 - Kopplungscode: 6 Ziffern, 10 Minuten gültig, einmalig; Versuche je IP und global begrenzt.
 - CORS nur für Erweiterungs-Herkünfte und nur auf `/api/ext/`.
 

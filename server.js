@@ -149,13 +149,16 @@ async function handle(req, res) {
   let tokenUser = null;
   if (bearer) {
     if (!r.token) return sendJson(req, res, 401, { error: 'Token hier nicht zulässig.' });
-    tokenUser = app.userForToken(bearer[1]);
+    const found = app.tokenFor(bearer[1]);
+    tokenUser = found && found.user;
     if (!tokenUser || tokenUser.disabled) {
       const ip = sessions.clientIp(req);
       if (app.limiter.hit('token-fail:' + ip, 30, 15 * 60e3)) return sendJson(req, res, 429, { error: 'Zu viele Versuche.' });
       log.warn('auth.token_invalid', { ip });
       return sendJson(req, res, 401, { error: 'Token ungültig.' });
     }
+    // Lese-Zugang (z. B. Uhr): nichts verändern
+    if (found.token.scope === 'read' && req.method !== 'GET') return sendJson(req, res, 403, { error: 'Dieser Zugang darf nur lesen.' });
   }
 
   // CSRF: schreibende Anfragen nur mit eigenem Header und von eigener Herkunft (Token-Anfragen sind ausgenommen)

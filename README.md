@@ -17,6 +17,7 @@ LinkDash ist ein selbst gehostetes Dashboard für Links und Lesezeichen: Seiten 
 - **Erreichbarkeit:** grüner, gelber oder roter Punkt hinter dem Namen (Prüfung durch den Server).
 - **Lesezeichen und Archiv:** Eingang „Unsortiert“, Archivkopien von Seiten (statisch, ohne Skripte, mit eingebetteten Bildern und Schriften), optional mit Screenshot. Import aus Browser-Lesezeichen (HTML), Linkwarden (JSON) und LinkDash-Export.
 - **Browser-Erweiterung:** Seite oder Link speichern, Schlagwörter, Zielseite, Archiv. Kopplung mit 6-stelligem Code.
+- **Apps:** Windows-Begleit-App (Popout im Infobereich) und Wear-OS-App für die Smartwatch.
 - **Als App installierbar** (PWA) auf Handy und PC.
 - **Benutzer und Sicherheit:** Rollen Admin/Benutzer, private oder geteilte Seiten, TOTP-2FA (auf Wunsch Pflicht), Wiederherstellungscodes, Sitzungsübersicht.
 
@@ -33,7 +34,7 @@ docker compose logs linkdash     # zeigt den Einrichtungscode
 
 Danach die Seite über den Reverse-Proxy öffnen (lokal: <http://127.0.0.1:3210>), den **Einrichtungscode** aus dem Log eingeben und das Admin-Konto anlegen. Ohne diesen Code kann niemand die Erstinstallation übernehmen.
 
-Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.8.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
+Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.9.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
 
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 
@@ -88,7 +89,7 @@ Sicherheit: Authorization Code mit PKCE, `state` und `nonce`; das ID-Token wird 
 
 ## Browser-Erweiterung
 
-In LinkDash unter **Einstellungen → Browser-Erweiterung**:
+In LinkDash unter **Einstellungen → Erweiterung & Apps**:
 
 - **Chrome/Edge:** ZIP herunterladen, entpacken, unter `chrome://extensions` mit „Entpackte Erweiterung laden“ einbinden.
 - **Firefox (Desktop und Android, dauerhaft):** Firefox verlangt eine kostenlose Signatur durch Mozilla; die Erweiterung bleibt dabei privat („nicht gelistet“). API-Schlüssel unter <https://addons.mozilla.org/developers/addon/api/key/> erzeugen, dann:
@@ -109,6 +110,25 @@ Kleines Programm für den Infobereich (Taskleiste): Klick aufs Symbol oder **Str
 3. Rechtsklick aufs Symbol → *Einstellungen*: Tastenkürzel, Position, Größe, Verhalten nach dem Öffnen, Browser, Autostart.
 
 Die Anmeldung über Google ist im Popout nicht möglich (Google sperrt eingebettete Browser) – dort Passwort oder Authelia/Microsoft verwenden. Quellcode: `companion/` (C#/.NET 8, WinForms + WebView2), gebaut von GitHub Actions.
+
+## Wear-OS-App (Smartwatch)
+
+Deine Seiten und Unterseiten als Menü auf der Uhr (z. B. Galaxy Watch), jeweils mit Icon. Auf einer Seite stehen zuerst ihre Unterseiten, dann die Links nach Gruppen. Ein Tipp auf einen Link übergibt ihn an den **Standardbrowser der Uhr**. Die App läuft eigenständig (WLAN, LTE oder über das gekoppelte Handy), merkt sich die Links für den Offline-Fall und lässt sich mit der Krone bzw. Lünette scrollen.
+
+1. `LinkDashWear-<version>.apk` aus den [Releases](https://github.com/hyper22022/linkdash/releases/latest) herunterladen.
+2. Auf der Uhr die Entwickleroptionen einschalten (*Einstellungen → Info zur Uhr → Software → mehrmals auf „Softwareversion“ tippen*), dann unter *Entwickleroptionen* **ADB-Debugging** und **Debuggen über WLAN** einschalten. Uhr und PC müssen im selben WLAN sein.
+3. Am PC mit den [Android Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (Ordner entpacken, darin die Eingabeaufforderung öffnen):
+   ```
+   adb pair <IP>:<Kopplungs-Port>      # Werte unter „Debuggen über WLAN → Neues Gerät koppeln“, Code eingeben
+   adb connect <IP>:<Port>             # Werte oben unter „Debuggen über WLAN“
+   adb install -r LinkDashWear-<version>.apk
+   ```
+   Updates später genauso mit `adb install -r …`, die Kopplung bleibt dabei erhalten.
+4. App „LinkDash“ auf der Uhr öffnen → **Server-Adresse** (z. B. `bookmarks.example.de`) und **Kopplungscode** eingeben. Den Code erzeugst du in LinkDash unter *Einstellungen → Erweiterung & Apps*. Die Uhr erhält einen Zugang, der **nur lesen** darf und sich dort einzeln widerrufen lässt.
+
+Damit ein eigener Browser die Links annimmt, muss er sich in seinem Manifest für Web-Links anmelden (`ACTION_VIEW` mit den Kategorien `DEFAULT` und `BROWSABLE` für `http`/`https`). Ist kein Browser installiert, meldet die App das. Ist mehr als einer installiert, fragt Wear OS einmalig nach dem Standard.
+
+Quellcode: `wear/` (Kotlin, Compose for Wear OS), gebaut von GitHub Actions. Damit Updates ohne Neuinstallation funktionieren, wird die APK mit einem festen Schlüssel signiert: einmalig die Repository-Secrets `ANDROID_KEYSTORE_BASE64` (Keystore als Base64, JKS oder PKCS12) und `ANDROID_KEYSTORE_PASSWORD` anlegen. Optional `ANDROID_KEY_ALIAS` (sonst wird der erste Schlüssel verwendet) und `ANDROID_KEY_PASSWORD` (sonst gleich dem Keystore-Passwort). Ohne sie signiert GitHub mit einem wechselnden Testschlüssel, und vor jedem Update muss die App deinstalliert und neu gekoppelt werden.
 
 ## Betrieb
 
@@ -137,7 +157,7 @@ npm start     # http://localhost:3210 (Daten in ./data, Einrichtungscode in der 
 npm test      # Integrations- und Sicherheitstests der API
 ```
 
-Aufbau: `server.js` (HTTP, Middleware), `routes/` (Endpunkte), `lib/` (Sicherheit, Datenmodell, Abrufe, Archiv), `public/` (Oberfläche, Vanilla JS), `extension/` (Browser-Erweiterung, Manifest V3).
+Aufbau: `server.js` (HTTP, Middleware), `routes/` (Endpunkte), `lib/` (Sicherheit, Datenmodell, Abrufe, Archiv), `public/` (Oberfläche, Vanilla JS), `extension/` (Browser-Erweiterung, Manifest V3), `companion/` (Windows-App), `wear/` (Wear-OS-App).
 
 ### Veröffentlichen
 

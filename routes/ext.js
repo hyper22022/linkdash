@@ -12,27 +12,30 @@ module.exports = function extRoutes(app) {
   const MB = 1024 * 1024;
 
   // ---------------------------------------------------------------- Zugangs-Tokens
-  app.createToken = (u, name) => {
+  // scope 'read' = darf nur lesen (z. B. Wear-OS-Uhr), sonst voller Erweiterungszugang
+  app.createToken = (u, name, scope) => {
     if ((u.tokens || []).length >= 20) fail(400, 'Höchstens 20 Zugänge – bitte alte widerrufen.');
     const token = sec.newToken();
-    const t = { id: sec.newId(), name: model.str(name, 60) || 'Browser-Erweiterung', hash: sec.sha256(token), created: Date.now(), lastUsed: 0 };
+    const read = scope === 'read';
+    const t = { id: sec.newId(), name: model.str(name, 60) || (read ? 'Wear-OS-Uhr' : 'Browser-Erweiterung'), hash: sec.sha256(token), created: Date.now(), lastUsed: 0, ...(read ? { scope: 'read' } : {}) };
     u.tokens = [...(u.tokens || []), t];
     store.save();
     return { token, t };
   };
-  /** Benutzer zu einem Token finden (Vergleich über Hash, konstante Zeit je Kandidat). */
-  app.userForToken = (token) => {
+  /** Benutzer und Zugang zu einem Token finden (Vergleich über Hash, konstante Zeit je Kandidat). */
+  app.tokenFor = (token) => {
     if (!/^ld_[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
     const h = sec.sha256(token);
     for (const u of db().users) {
       const t = (u.tokens || []).find((x) => sec.safeEqual(x.hash, h));
       if (t) {
         if (Date.now() - (t.lastUsed || 0) > 60e3) { t.lastUsed = Date.now(); store.save(); }
-        return u;
+        return { user: u, token: t };
       }
     }
     return null;
   };
+  app.userForToken = (token) => { const r = app.tokenFor(token); return r ? r.user : null; };
 
   // ---------------------------------------------------------------- Kopplung per 6-stelligem Code
   const codes = new Map(); // Code -> { userId, exp }
@@ -58,9 +61,9 @@ module.exports = function extRoutes(app) {
     const u = model.userById(e.userId);
     if (!u || u.disabled) fail(401, 'Konto nicht verfügbar.');
     if (db().config.enforce2fa && !u.totp.enabled) fail(403, '2FA muss zuerst eingerichtet werden.');
-    const { token, t } = app.createToken(u, c.body.name);
+    const { token, t } = app.createToken(u, c.body.name, c.body.scope);
     t.lastUsed = Date.now();
-    log.info('ext.paired', { user: u.username, name: t.name, ip });
+    log.info('ext.paired', { user: u.username, name: t.name, scope: t.scope || 'full', ip });
     return { token, user: u.displayName || u.username, appTitle: db().config.appTitle };
   });
 
@@ -76,6 +79,28 @@ module.exports = function extRoutes(app) {
       boards: boards.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, parent: b.parent || '', inbox: b.kind === 'inbox', groups: b.groups.map((g) => ({ id: g.id, title: g.title || 'Ohne Titel' })) })),
       tags: [...tags].sort(),
     };
+  });
+
+  // ---------------------------------------------------------------- Wear-OS-App: Seiten, Unterseiten und Links (nur lesen)
+  const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
+  const sortedLinks = (g) => {
+    if (!g.sort || g.sort === 'manual') return g.links;
+    if (g.sort === 'new') return [...g.links].sort((a, b) => (b.added || 0) - (a.added || 0));
+    const dir = g.sort === 'za' ? -1 : 1;
+    return [...g.links].sort((a, b) => collator.compare(a.title, b.title) * dir);
+  };
+  route('GET', '/api/watch', { token: true }, (c) => {
+    const visible = model.visibleBoards(c.user).filter((b) => b.kind !== 'inbox' || b.own);
+    const ids = new Set(visible.map((b) => b.id));
+    const boards = visible.map((b) => ({
+      id: b.id, name: b.name || 'Ohne Namen', emoji: b.emoji || '', icon: b.icon || '',
+      parent: b.parent && ids.has(b.parent) ? b.parent : '', inbox: b.kind === 'inbox', own: !!b.own,
+      groups: b.groups.map((g) => ({
+        title: g.title || '', emoji: g.emoji || '', icon: g.icon || '', color: g.color || '',
+        links: sortedLinks(g).filter((l) => /^https?:\/\//i.test(l.url)).map((l) => ({ id: l.id, title: l.title || l.url, url: l.url, icon: l.icon || '' })),
+      })).filter((g) => g.links.length),
+    }));
+    return { user: c.user.displayName || c.user.username, appTitle: db().config.appTitle, version: cfg.version, boards };
   });
 
   const norm = (u) => String(u || '').trim().replace(/#.*$/, '').replace(/\/+$/, '').replace(/^https?:\/\/(www\.)?/i, '').toLowerCase();

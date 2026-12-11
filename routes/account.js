@@ -102,7 +102,7 @@ module.exports = function accountRoutes(app) {
   });
 
   // ---------------------------------------------------------------- Zugangs-Tokens (Browser-Erweiterung)
-  route('GET', '/api/me/tokens', (c) => (c.user.tokens || []).map((t) => ({ id: t.id, name: t.name, created: t.created, lastUsed: t.lastUsed || null })));
+  route('GET', '/api/me/tokens', (c) => (c.user.tokens || []).map((t) => ({ id: t.id, name: t.name, scope: t.scope || 'full', created: t.created, lastUsed: t.lastUsed || null })));
   route('POST', '/api/me/tokens', (c) => {
     const { token, t } = app.createToken(c.user, c.body.name);
     log.info('account.token_created', { user: c.user.username, name: t.name, ip: ipOf(c) });

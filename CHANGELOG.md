@@ -2,6 +2,15 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.9.0] – 2026-12-11
+
+### Neu
+- **Wear-OS-App** (`LinkDashWear-….apk` im Release): Seiten und Unterseiten als Menü mit Icons, Links nach Gruppen, ein Tipp öffnet den Link im Standardbrowser der Uhr. Kopplung mit Server-Adresse und 6-stelligem Code, Offline-Zwischenspeicher, optional „App nach Öffnen schließen“.
+- **Lese-Zugänge:** Die Uhr erhält beim Koppeln einen Zugang, der nur lesen darf; er ist in der Geräteliste als „nur lesen“ markiert. Neuer Endpunkt `GET /api/watch`.
+
+### Geändert
+- Einstellungs-Tab „Browser-Erweiterung“ heißt jetzt „Erweiterung & Apps“ und beschreibt auch die Wear-OS-App.
+
 ## [1.8.0] – 2026-12-08
 
 ### Neu

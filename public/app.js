@@ -2303,7 +2303,7 @@
   // ================================================================ Einstellungen
   function openSettings(startTab) {
     const tabsDef = [
-      ['look', 'Darstellung'], ['behave', 'Verhalten'], ['account', 'Konto'], ['security', 'Sicherheit'], ['ext', 'Browser-Erweiterung'], ['data', 'Daten'],
+      ['look', 'Darstellung'], ['behave', 'Verhalten'], ['account', 'Konto'], ['security', 'Sicherheit'], ['ext', 'Erweiterung & Apps'], ['data', 'Daten'],
     ];
     if (S.user.role === 'admin') tabsDef.push(['admin', 'Verwaltung']);
     let cur = startTab || 'look';
@@ -2623,12 +2623,12 @@
       try {
         const tk = await api('GET', '/api/me/tokens');
         clear(list);
-        if (!tk.length) { list.append(h('p', { class: 'hint' }, 'Noch keine verbundenen Erweiterungen.')); return; }
+        if (!tk.length) { list.append(h('p', { class: 'hint' }, 'Noch keine verbundenen Erweiterungen oder Geräte.')); return; }
         list.append(h('table', { class: 'list' }, h('tr', null, h('th', null, 'Gerät / Name'), h('th', null, 'Erstellt'), h('th', null, 'Zuletzt benutzt'), h('th')),
-          tk.map((t) => h('tr', null, h('td', null, t.name), h('td', null, fmtDate(t.created)), h('td', null, t.lastUsed ? fmtDate(t.lastUsed) : '—'),
+          tk.map((t) => h('tr', null, h('td', null, t.name, t.scope === 'read' ? h('span', { class: 'badge', style: { marginLeft: '6px' }, title: 'Kann Links nur anzeigen, nichts ändern' }, 'nur lesen') : null), h('td', null, fmtDate(t.created)), h('td', null, t.lastUsed ? fmtDate(t.lastUsed) : '—'),
             h('td', { style: { textAlign: 'right' } }, h('button', {
               class: 'btn small danger', onclick: async () => {
-                if (!(await confirmDlg(`Zugang „${t.name}“ widerrufen? Die Erweiterung auf diesem Gerät funktioniert dann nicht mehr.`, { ok: 'Widerrufen', danger: true }))) return;
+                if (!(await confirmDlg(`Zugang „${t.name}“ widerrufen? ${t.scope === 'read' ? 'Die App' : 'Die Erweiterung'} auf diesem Gerät funktioniert dann nicht mehr.`, { ok: 'Widerrufen', danger: true }))) return;
                 await api('DELETE', '/api/me/tokens/' + t.id); loadTokens();
               },
             }, 'Widerrufen'))))));
@@ -2694,7 +2694,7 @@
     }).catch((e) => { clear(ffBox).append(h('p', { class: 'err' }, e.message)); });
 
     append(el, [
-      h('div', { class: 'section' }, h('h4', null, '1. Erweiterung installieren'),
+      h('div', { class: 'section' }, h('h4', null, '1. Erweiterung oder App installieren'),
         h('p', { class: 'hint', style: { marginTop: 0 } }, 'Seite oder Link speichern, Schlagwörter vergeben, optional archivieren. Neue Links landen in „Unsortiert“.'),
         h('div', { class: 'sub' }, h('h5', null, 'Firefox – Desktop und Android'), ffBox),
         h('div', { class: 'sub' }, h('h5', null, 'Chrome / Edge'),
@@ -2702,9 +2702,13 @@
         h('div', { class: 'sub' }, h('h5', null, 'Windows-Begleit-App'),
           h('p', { class: 'hint', style: { marginTop: 0 } }, 'Symbol im Infobereich: Popout mit deinen Links (unten rechts oder mittig), Tastenkürzel (Standard Strg+Alt+L), Start mit Windows. Links öffnen im Standardbrowser oder in Firefox. ',
             h('a', { href: 'https://github.com/hyper22022/linkdash/releases/latest', target: '_blank', rel: 'noopener' }, 'LinkDashCompanion-…-win-x64.exe herunterladen'),
-            ' (Releases auf GitHub), starten, Server-Adresse ', h('code', null, origin), ' eintragen und im Popout anmelden – „Angemeldet bleiben“ ankreuzen.'))),
-      h('div', { class: 'section' }, h('h4', null, '2. Erweiterung verbinden'),
-        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Nach der Installation öffnet sich die Einrichtung der Erweiterung (sonst: Erweiterungen → LinkDash → Einstellungen). Dort Server-Adresse und Kopplungscode eingeben.'),
+            ' (Releases auf GitHub), starten, Server-Adresse ', h('code', null, origin), ' eintragen und im Popout anmelden – „Angemeldet bleiben“ ankreuzen.')),
+        h('div', { class: 'sub' }, h('h5', null, 'Wear-OS-Uhr (z. B. Galaxy Watch)'),
+          h('p', { class: 'hint', style: { marginTop: 0 } }, 'Deine Seiten und Unterseiten als Menü auf der Uhr, ein Tipp auf einen Link öffnet ihn im Standardbrowser der Uhr. ',
+            h('a', { href: 'https://github.com/hyper22022/linkdash/releases/latest', target: '_blank', rel: 'noopener' }, 'LinkDashWear-….apk herunterladen'),
+            ' und per ADB auf die Uhr installieren (Anleitung in der README). Gekoppelt wird wie unten beschrieben: Server-Adresse und Kopplungscode auf der Uhr eingeben. Die Uhr erhält einen Zugang, der nur lesen darf.'))),
+      h('div', { class: 'section' }, h('h4', null, '2. Erweiterung oder Uhr verbinden'),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Nach der Installation öffnet sich die Einrichtung der Erweiterung (sonst: Erweiterungen → LinkDash → Einstellungen). Dort Server-Adresse und Kopplungscode eingeben. Auf der Uhr: App öffnen, „Server-Adresse“ und „Kopplungscode“ antippen und eingeben.'),
         h('div', { class: 'row' }, h('span', null, 'Server-Adresse:'), h('div', { class: 'secret grow' }, origin), copyBtn(origin)),
         isLocal ? h('p', { class: 'hint', style: { color: 'var(--accent)' } }, 'Für andere Geräte (Handy) stattdessen die IP-Adresse des Servers verwenden, z. B. http://192.168.x.x:3210.') : null,
         h('div', { style: { height: '10px' } }),
@@ -2722,7 +2726,7 @@
               } catch (e) { toast(e.message, true); }
             },
           }, 'Token erzeugen')), out)),
-      h('div', { class: 'section' }, h('h4', null, 'Verbundene Erweiterungen'), list),
+      h('div', { class: 'section' }, h('h4', null, 'Verbundene Erweiterungen und Geräte'), list),
     ]);
   }
 

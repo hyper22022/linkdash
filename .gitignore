@@ -9,3 +9,11 @@ Thumbs.db
 companion/bin/
 companion/obj/
 companion/out/
+wear/.gradle/
+wear/build/
+wear/app/build/
+wear/local.properties
+wear/.idea/
+*.p12
+*.jks
+_secrets/

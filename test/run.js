@@ -515,6 +515,40 @@ async function step(name, fn) {
       const fromWeb = await pair(evil.data.code, 'https://evil.example');
       assert.strictEqual(fromWeb.status, 403);
     });
+    await step('Wear-OS-Uhr: Kopplung ohne Origin, nur-lesen-Zugang, Seiten/Unterseiten/Links', async () => {
+      // Seite mit Unterseite, sortierter Gruppe und einem Nicht-HTTP-Link anlegen
+      const top = (await admin.post('/api/boards', { name: 'Uhr-Test' })).data;
+      const sub = (await admin.post('/api/boards', { name: 'Uhr-Unter', parent: top.id })).data;
+      await admin.put('/api/boards/' + top.id, { version: top.version, groups: [{ title: 'Dienste', sort: 'az', links: [
+        { title: 'Zebra', url: 'https://z.example' }, { title: 'Alpha', url: 'https://a.example' }, { title: 'Datei', url: 'file:///etc/passwd' }] }] });
+      const r = await admin.post('/api/me/pair');
+      // Uhr: kein Origin-Header, nur X-LinkDash (wie die App)
+      const ok = await fetch(BASE + '/api/ext/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LinkDash': '1' }, body: JSON.stringify({ code: r.data.code, name: 'Galaxy Watch', scope: 'read' }) });
+      const j = await ok.json();
+      assert.strictEqual(ok.status, 200, JSON.stringify(j));
+      const auth = { Authorization: 'Bearer ' + j.token };
+      const w = await fetch(BASE + '/api/watch', { headers: auth });
+      assert.strictEqual(w.status, 200);
+      const data = await w.json();
+      const t = data.boards.find((b) => b.id === top.id);
+      const u = data.boards.find((b) => b.id === sub.id);
+      assert.ok(t && u, 'Seite und Unterseite fehlen');
+      assert.strictEqual(u.parent, top.id);
+      assert.deepStrictEqual(t.groups[0].links.map((l) => l.title), ['Alpha', 'Zebra']); // sortiert, file:// entfernt
+      assert.ok(!('passHash' in data) && !JSON.stringify(data).includes('tokens'));
+      // nur lesen: Speichern über die Erweiterungs-API abgelehnt, Lesen der Info erlaubt
+      const save = await fetch(BASE + '/api/ext/save', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://x.example' }) });
+      assert.strictEqual(save.status, 403);
+      assert.strictEqual((await fetch(BASE + '/api/ext/info', { headers: auth })).status, 200);
+      // Kennzeichnung in der Liste; normale Erweiterungs-Tokens bleiben „full“
+      const list = (await admin.get('/api/me/tokens')).data;
+      assert.strictEqual(list.find((x) => x.name === 'Galaxy Watch').scope, 'read');
+      assert.ok(list.some((x) => x.scope === 'full'));
+      // ohne Token kein Zugriff
+      assert.strictEqual((await fetch(BASE + '/api/watch')).status, 401);
+      await admin.del('/api/boards/' + sub.id);
+      await admin.del('/api/boards/' + top.id);
+    });
     await step('Firefox-Paket ohne service_worker; signierte XPI wird ausgeliefert', async () => {
       const zr = await fetch(BASE + '/linkdash-extension-firefox.zip');
       assert.strictEqual(zr.status, 200);
