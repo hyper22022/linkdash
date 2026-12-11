@@ -10,6 +10,7 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox browser = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox hideOnBlur = new() { AutoSize = true, Text = "Popout schließen, wenn ein anderes Fenster aktiv wird" };
     private readonly CheckBox autostart = new() { AutoSize = true, Text = "Mit Windows starten (im Hintergrund)" };
+    private readonly CheckBox autoUpdate = new() { AutoSize = true, Text = "Automatisch nach Updates suchen (GitHub)" };
     private readonly NumericUpDown width = new() { Minimum = 320, Maximum = 1200, Increment = 20, Width = 80 };
     private readonly NumericUpDown height = new() { Minimum = 360, Maximum = 1400, Increment = 20, Width = 80 };
     private readonly Label error = new() { AutoSize = true, ForeColor = Color.Firebrick };
@@ -50,6 +51,7 @@ internal sealed class SettingsForm : Form
         browser.Items.AddRange(new object[] { "Standardbrowser", "Firefox (neuer Tab)" });
         browser.SelectedIndex = current.Browser == "firefox" ? 1 : 0;
         hideOnBlur.Checked = current.HideOnBlur;
+        autoUpdate.Checked = current.AutoUpdate;
         autostart.Checked = autostartOn || firstRun;
         width.Value = Math.Clamp(current.Width, 320, 1200);
         height.Value = Math.Clamp(current.Height, 360, 1400);
@@ -88,6 +90,8 @@ internal sealed class SettingsForm : Form
         Row("Links öffnen in", browser);
         Full(hideOnBlur);
         Full(autostart);
+        Full(autoUpdate);
+        Full(new Label { Text = $"Version {Updater.Format(Updater.Current)} · Updates werden nach einem Klick auf den Hinweis installiert.", AutoSize = true, ForeColor = SystemColors.GrayText });
         Full(error);
 
         var ok = new Button { Text = firstRun ? "Starten" : "Speichern", AutoSize = true, DialogResult = DialogResult.None };
@@ -128,6 +132,7 @@ internal sealed class SettingsForm : Form
             Browser = browser.SelectedIndex == 1 ? "firefox" : "default",
             Width = (int)width.Value,
             Height = (int)height.Value,
+            AutoUpdate = autoUpdate.Checked,
         };
         DialogResult = DialogResult.OK;
         Close();

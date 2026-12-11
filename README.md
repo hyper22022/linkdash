@@ -107,7 +107,9 @@ Kleines Programm für den Infobereich (Taskleiste): Klick aufs Symbol oder **Str
 
 1. `LinkDashCompanion-<version>-win-x64.exe` aus den [Releases](https://github.com/hyper22022/linkdash/releases/latest) herunterladen (eine Datei, keine Installation; benötigt die Edge WebView2 Runtime, unter Windows 10/11 vorhanden).
 2. Starten, Server-Adresse eintragen, im Popout anmelden und „Angemeldet bleiben“ ankreuzen.
-3. Rechtsklick aufs Symbol → *Einstellungen*: Tastenkürzel, Position, Größe, Verhalten nach dem Öffnen, Browser, Autostart.
+3. Rechtsklick aufs Symbol → *Einstellungen*: Tastenkürzel, Position, Größe, Verhalten nach dem Öffnen, Browser, Autostart, Update-Suche.
+
+**Updates:** Die App prüft kurz nach dem Start und danach alle 6 Stunden das neueste Release auf GitHub (abschaltbar). Gibt es eine neue Version, erscheint ein Hinweis; ein Klick darauf (oder *Rechtsklick → Update auf … installieren*) lädt die EXE, prüft Größe und SHA-256-Prüfsumme, tauscht die Datei aus und startet die neue Version. Von Hand: *Rechtsklick → Nach Updates suchen*. Liegt die EXE in einem Ordner ohne Schreibrechte (z. B. „Programme“), öffnet sich stattdessen die Release-Seite.
 
 Die Anmeldung über Google ist im Popout nicht möglich (Google sperrt eingebettete Browser) – dort Passwort oder Authelia/Microsoft verwenden. Quellcode: `companion/` (C#/.NET 8, WinForms + WebView2), gebaut von GitHub Actions.
 
@@ -123,8 +125,10 @@ Deine Seiten und Unterseiten als Menü auf der Uhr (z. B. Galaxy Watch), jeweils
    adb connect <IP>:<Port>             # Werte oben unter „Debuggen über WLAN“
    adb install -r LinkDashWear-<version>.apk
    ```
-   Updates später genauso mit `adb install -r …`, die Kopplung bleibt dabei erhalten.
+   Spätere Updates installiert die App selbst (siehe unten); per ADB geht es weiterhin mit `adb install -r …`, die Kopplung bleibt dabei erhalten.
 4. App „LinkDash“ auf der Uhr öffnen → **Server-Adresse** (z. B. `bookmarks.example.de`) und **Kopplungscode** eingeben. Den Code erzeugst du in LinkDash unter *Einstellungen → Erweiterung & Apps*. Die Uhr erhält einen Zugang, der **nur lesen** darf und sich dort einzeln widerrufen lässt.
+
+**Updates:** Die App sucht beim Öffnen höchstens alle 12 Stunden nach einem neuen Release auf GitHub (abschaltbar unter *Einstellungen* auf der Uhr, dort auch „Nach Updates suchen“). Ist eines da, erscheint oben „Update auf …“. Ein Tipp lädt die APK, prüft Größe und SHA-256-Prüfsumme und übergibt sie an Android; die Uhr fragt einmal nach Bestätigung. Beim ersten Mal muss LinkDash erlaubt werden, Apps zu installieren („Unbekannte Apps installieren“) – die App öffnet die passende Einstellung, sofern die Uhr sie anbietet. Android installiert ein Update nur, wenn es mit demselben Schlüssel signiert ist wie die installierte App.
 
 Damit ein eigener Browser die Links annimmt, muss er sich in seinem Manifest für Web-Links anmelden (`ACTION_VIEW` mit den Kategorien `DEFAULT` und `BROWSABLE` für `http`/`https`). Ist kein Browser installiert, meldet die App das. Ist mehr als einer installiert, fragt Wear OS einmalig nach dem Standard.
 

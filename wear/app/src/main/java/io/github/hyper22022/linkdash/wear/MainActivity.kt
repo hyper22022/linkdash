@@ -73,7 +73,9 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.net.ssl.SSLException
 
 private val Accent = Color(0xFFE0A43A)
@@ -109,6 +111,71 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     private var lastLoad = 0L
+
+    // Selbst-Update über GitHub
+    var autoUpdate by mutableStateOf(prefs.autoUpdate)
+    var update by mutableStateOf<AppUpdate?>(null)
+    var updateStatus by mutableStateOf<String?>(null)
+    var updateBusy by mutableStateOf(false)
+
+    /** Neueste Version auf GitHub suchen – automatisch höchstens alle 12 Stunden. */
+    fun checkUpdate(manual: Boolean) {
+        if (updateBusy) return
+        if (!manual && (!autoUpdate || System.currentTimeMillis() - prefs.lastUpdateCheck < 12 * 3600_000L)) return
+        updateBusy = true
+        if (manual) updateStatus = "Suche …"
+        scope.launch {
+            try {
+                val u = Updater.check(ctx)
+                prefs.lastUpdateCheck = System.currentTimeMillis()
+                update = u
+                updateStatus = if (u == null && manual) "Version ${Updater.currentVersion(ctx)} ist aktuell" else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) updateStatus = "GitHub nicht erreichbar"
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    /** Update laden und installieren (Android fragt einmal nach Bestätigung). */
+    fun installUpdate(activity: Activity) {
+        val u = update ?: return
+        if (updateBusy) return
+        if (!activity.packageManager.canRequestPackageInstalls()) {
+            // Erstes Mal: Erlaubnis „Unbekannte Apps installieren“ für LinkDash erteilen
+            try {
+                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+                updateStatus = "LinkDash erlauben, dann erneut tippen"
+                return
+            } catch (e: ActivityNotFoundException) {
+                // keine Einstellungsseite auf dieser Uhr – Android fragt beim Installieren selbst
+            }
+        }
+        updateBusy = true
+        updateStatus = "Lädt … 0 %"
+        scope.launch {
+            try {
+                val apk = Updater.download(ctx, u) { p -> updateStatus = "Lädt … $p %" }
+                updateStatus = "Bitte bestätigen …"
+                withContext(Dispatchers.IO) { Updater.install(ctx, apk) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateStatus = "Update fehlgeschlagen: " + (e.message ?: e.javaClass.simpleName)
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    fun updateAutoUpdate(v: Boolean) {
+        autoUpdate = v
+        prefs.autoUpdate = v
+        if (v) checkUpdate(manual = false)
+    }
 
     fun refresh(force: Boolean = true) {
         if (token.isEmpty() || loading) return
@@ -200,7 +267,10 @@ fun LinkDashApp(activity: MainActivity) {
     val scope = rememberCoroutineScope()
     val st = remember { AppState(activity.applicationContext, scope) }
     DisposableEffect(Unit) {
-        activity.onResumeHook = { st.refresh(force = false) }
+        activity.onResumeHook = {
+            st.refresh(force = false)
+            if (st.token.isNotEmpty()) st.checkUpdate(manual = false)
+        }
         onDispose { activity.onResumeHook = null }
     }
     MaterialTheme(
@@ -216,7 +286,10 @@ fun LinkDashApp(activity: MainActivity) {
 @Composable
 fun MainNav(st: AppState, activity: Activity) {
     val nav = rememberSwipeDismissableNavController()
-    LaunchedEffect(Unit) { st.refresh(force = false) }
+    LaunchedEffect(Unit) {
+        st.refresh(force = false)
+        st.checkUpdate(manual = false)
+    }
     SwipeDismissableNavHost(navController = nav, startDestination = "home") {
         composable("home") {
             HomeScreen(st, onBoard = { nav.navigate("board/$it") }, onSettings = { nav.navigate("settings") })
@@ -340,8 +413,11 @@ fun LinkChip(st: AppState, l: WLink, onClick: () -> Unit) {
 fun HomeScreen(st: AppState, onBoard: (String) -> Unit, onSettings: () -> Unit) {
     val d = st.data
     val err = st.error
+    val activity = LocalContext.current as Activity
+    val upd = st.update
     ListScreen {
         item { ListHeader { Text(d?.appTitle?.takeIf { it.isNotBlank() } ?: "LinkDash", color = Accent) } }
+        if (upd != null) item { UpdateChip(st, upd, activity) }
         if (err != null) item { Hint(err, ErrorColor) }
         if (d == null) {
             item {
@@ -370,6 +446,18 @@ fun HomeScreen(st: AppState, onBoard: (String) -> Unit, onSettings: () -> Unit) 
             )
         }
     }
+}
+
+@Composable
+fun UpdateChip(st: AppState, u: AppUpdate, activity: Activity) {
+    Chip(
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !st.updateBusy,
+        onClick = { st.installUpdate(activity) },
+        label = { Text("Update auf ${u.version}", maxLines = 1) },
+        secondaryLabel = { Text(st.updateStatus ?: "Antippen zum Installieren", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        colors = ChipDefaults.primaryChipColors(),
+    )
 }
 
 @Composable
@@ -450,6 +538,30 @@ fun SettingsScreen(st: AppState) {
                 label = { Text(if (confirmUnpair) "Wirklich trennen?" else "Neu koppeln") },
                 secondaryLabel = { Text(if (confirmUnpair) "Nochmal tippen" else "Zugang auf der Uhr löschen", maxLines = 1) },
                 colors = ChipDefaults.chipColors(backgroundColor = Color(0xFF3A2020)),
+            )
+        }
+        val upd = st.update
+        if (upd != null) {
+            item { UpdateChip(st, upd, ctx as Activity) }
+        } else {
+            item {
+                Chip(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !st.updateBusy,
+                    onClick = { st.checkUpdate(manual = true) },
+                    label = { Text("Nach Updates suchen") },
+                    secondaryLabel = { Text(st.updateStatus ?: "Version $appVersion", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    colors = ChipDefaults.secondaryChipColors(),
+                )
+            }
+        }
+        item {
+            ToggleChip(
+                modifier = Modifier.fillMaxWidth(),
+                checked = st.autoUpdate,
+                onCheckedChange = { st.updateAutoUpdate(it) },
+                label = { Text("Updates automatisch suchen", maxLines = 2) },
+                toggleControl = { Switch(checked = st.autoUpdate) },
             )
         }
         item { Hint("Den Zugang auf dem Server widerrufst du in LinkDash unter Einstellungen → Erweiterung & Apps.") }

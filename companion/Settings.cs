@@ -24,6 +24,9 @@ internal sealed class Settings
     /// <summary>"default" = Standardbrowser, "firefox" = Firefox (neuer Tab)</summary>
     public string Browser { get; set; } = "default";
 
+    /// <summary>Regelmäßig auf GitHub nach einer neuen Version suchen</summary>
+    public bool AutoUpdate { get; set; } = true;
+
     public int Width { get; set; } = 460;
     public int Height { get; set; } = 680;
 

@@ -6,6 +6,7 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 
 ### Neu
 - **Wear-OS-App** (`LinkDashWear-….apk` im Release): Seiten und Unterseiten als Menü mit Icons, Links nach Gruppen, ein Tipp öffnet den Link im Standardbrowser der Uhr. Kopplung mit Server-Adresse und 6-stelligem Code, Offline-Zwischenspeicher, optional „App nach Öffnen schließen“.
+- **Auto-Update für beide Apps:** Windows-Begleit-App und Wear-OS-App prüfen das neueste GitHub-Release, laden die neue Version, prüfen Größe und SHA-256 und installieren sie (Windows: Datei tauschen und neu starten; Uhr: Android-Installer mit Bestätigung). Abschaltbar, manuelle Suche im Menü bzw. in den Einstellungen.
 - **Lese-Zugänge:** Die Uhr erhält beim Koppeln einen Zugang, der nur lesen darf; er ist in der Geräteliste als „nur lesen“ markiert. Neuer Endpunkt `GET /api/watch`.
 
 ### Geändert

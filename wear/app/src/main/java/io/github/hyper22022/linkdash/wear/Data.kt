@@ -101,6 +101,12 @@ class Prefs(ctx: Context) {
     var closeAfterOpen: Boolean
         get() = sp.getBoolean("closeAfterOpen", false)
         set(v) = sp.edit().putBoolean("closeAfterOpen", v).apply()
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("autoUpdate", true)
+        set(v) = sp.edit().putBoolean("autoUpdate", v).apply()
+    var lastUpdateCheck: Long
+        get() = sp.getLong("lastUpdateCheck", 0L)
+        set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
 
     fun readCache(): String? = try { cacheFile.takeIf { it.exists() }?.readText() } catch (e: IOException) { null }
 
