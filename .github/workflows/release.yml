@@ -57,17 +57,27 @@ jobs:
     needs: image
     steps:
       - uses: actions/checkout@v4
-      - name: GitHub-Release mit Änderungsprotokoll anlegen
+      - name: GitHub-Release als Entwurf anlegen (veröffentlicht wird erst, wenn alle Dateien angehängt sind)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Von Hand auf GitHub angelegte Releases bleiben unverändert.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "::notice::Release $GITHUB_REF_NAME existiert bereits – wird nicht verändert."
+          # Bei „unveränderlichen Releases“ lassen sich nach dem Veröffentlichen keine Dateien mehr anhängen.
+          # vorhandenes Release (auch Entwurf) über die API suchen
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$GITHUB_REF_NAME\")][0] // empty" > rel.json
+          if [ -s rel.json ]; then
+            if [ "$(jq -r .draft rel.json)" = "true" ]; then
+              echo "::notice::Entwurf $GITHUB_REF_NAME existiert bereits – Dateien werden angehängt."
+              exit 0
+            fi
+            if [ "$(jq -r '.immutable // false' rel.json)" = "true" ]; then
+              echo "::error::Release $GITHUB_REF_NAME ist bereits veröffentlicht und unveränderlich – Dateien können nicht mehr angehängt werden. Releases nicht von Hand veröffentlichen, sondern nur den Tag pushen; der Workflow erledigt den Rest. Weiter mit der nächsten Version."
+              exit 1
+            fi
+            echo "::notice::Release $GITHUB_REF_NAME existiert bereits (veränderbar) – Dateien werden angehängt."
             exit 0
           fi
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[?"v {f=1; next} /^## / && f {exit} f' CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" --title "LinkDash $GITHUB_REF_NAME" --notes "${notes:-Siehe CHANGELOG.md}"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "LinkDash $GITHUB_REF_NAME" --notes "${notes:-Siehe CHANGELOG.md}"
 
   companion:
     runs-on: windows-latest
@@ -146,3 +156,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" "LinkDashWear-${GITHUB_REF_NAME#v}.apk" --clobber
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [companion, wear]
+    steps:
+      - name: Release veröffentlichen (alle Dateien sind angehängt)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          else
+            echo "::notice::Release $GITHUB_REF_NAME ist bereits veröffentlicht."
+          fi

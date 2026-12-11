@@ -34,7 +34,7 @@ docker compose logs linkdash     # zeigt den Einrichtungscode
 
 Danach die Seite über den Reverse-Proxy öffnen (lokal: <http://127.0.0.1:3210>), den **Einrichtungscode** aus dem Log eingeben und das Admin-Konto anlegen. Ohne diesen Code kann niemand die Erstinstallation übernehmen.
 
-Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.9.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
+Ein veröffentlichtes Image (`ghcr.io/hyper22022/linkdash:1.10.0`) lässt sich statt des lokalen Builds über `LINKDASH_IMAGE` in der `.env` verwenden (siehe „Veröffentlichen“).
 
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 
@@ -165,7 +165,7 @@ Aufbau: `server.js` (HTTP, Middleware), `routes/` (Endpunkte), `lib/` (Sicherhei
 
 ### Veröffentlichen
 
-Ein Tag `vX.Y.Z` startet den Workflow `.github/workflows/release.yml`: Tests, Multi-Arch-Image (amd64/arm64) nach `ghcr.io/hyper22022/linkdash` und ein GitHub-Release mit dem Abschnitt aus dem [CHANGELOG](CHANGELOG.md).
+Ein Tag `vX.Y.Z` startet den Workflow `.github/workflows/release.yml`: Tests, Multi-Arch-Image (amd64/arm64) nach `ghcr.io/hyper22022/linkdash` und ein GitHub-Release mit dem Abschnitt aus dem [CHANGELOG](CHANGELOG.md). Das Release entsteht zuerst als Entwurf, bekommt Windows-EXE und Wear-APK angehängt und wird erst dann veröffentlicht – nötig, weil im Repository „unveränderliche Releases“ aktiv sind. **Releases deshalb nicht von Hand anlegen oder veröffentlichen, nur den Tag pushen.**
 
 ## Lizenz
 

@@ -2,6 +2,12 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.10.0] – 2026-12-11
+
+### Geändert
+- **Release-Ablauf für unveränderliche GitHub-Releases:** Das Release wird zuerst als Entwurf angelegt, dann werden Windows-EXE und Wear-APK angehängt, erst danach wird es veröffentlicht. Schlägt ein Build fehl, bleibt es ein Entwurf.
+- Erste Version mit herunterladbarer Wear-OS-App und Auto-Update in beiden Apps. Das 1.9.0-Release enthält wegen des alten Ablaufs keine App-Dateien.
+
 ## [1.9.0] – 2026-12-11
 
 ### Neu
