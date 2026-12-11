@@ -131,8 +131,16 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Wear-OS-App bauen
         run: |
+          set -o pipefail
           v="${GITHUB_REF_NAME#v}"
-          gradle -p wear assembleRelease --no-daemon -PappVersion="$v"
+          ok=0
+          for i in 1 2 3; do
+            if gradle -p wear assembleRelease --no-daemon --stacktrace -PappVersion="$v" 2>&1 | tee build.log; then ok=1; break; fi
+            # nur bei Download-Problemen (z. B. HTTP 429) erneut versuchen, nicht bei Compilerfehlern
+            if ! grep -qE "status code (429|5[0-9][0-9])|Could not GET|Read timed out|Connection reset" build.log; then break; fi
+            echo "::warning::Download-Fehler beim Bauen – neuer Versuch in 60 s ($i/3)"; sleep 60
+          done
+          [ "$ok" = 1 ] || exit 1
           cp wear/app/build/outputs/apk/release/app-release.apk "LinkDashWear-$v.apk"
       - name: An das GitHub-Release anhängen
         env:

@@ -56,4 +56,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - name: Wear-OS-App bauen
-        run: gradle -p wear assembleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          for i in 1 2 3; do
+            if gradle -p wear assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log; then exit 0; fi
+            # nur bei Download-Problemen (z. B. HTTP 429) erneut versuchen, nicht bei Compilerfehlern
+            if ! grep -qE "status code (429|5[0-9][0-9])|Could not GET|Read timed out|Connection reset" build.log; then exit 1; fi
+            echo "::warning::Download-Fehler beim Bauen – neuer Versuch in 60 s ($i/3)"; sleep 60
+          done
+          exit 1
