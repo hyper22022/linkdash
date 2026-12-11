@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # LinkDash – keine npm-Abhängigkeiten, daher ein einstufiges, schlankes Image.
-FROM node:22-alpine
+FROM node:25-alpine
 
 ARG VERSION=1.11.0
 LABEL org.opencontainers.image.title="LinkDash" \
